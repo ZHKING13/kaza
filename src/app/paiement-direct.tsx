@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { useBottomInset } from '@/lib/insets';
 import { Button } from '@/components/Button';
 import { Card } from '@/components/Card';
 import { Chip } from '@/components/Chip';
@@ -35,7 +36,7 @@ const toRow = (a: PayoutAccount, i: number): Row => {
  */
 export default function PaiementDirect() {
   const { c } = useTheme();
-  const insets = useSafeAreaInsets();
+  const insets = { ...useSafeAreaInsets(), bottom: useBottomInset() };
   const { settings, setPayoutAccounts } = useStore();
   // Les numéros de paiement font partie des réglages de l'espace : propriétaire
   const { isOwner: canManage } = usePermissions();

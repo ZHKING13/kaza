@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { Pressable, ScrollView, View } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { useBottomInset } from '@/lib/insets';
 import { Amount } from '@/components/Amount';
 import { Button } from '@/components/Button';
 import { Card } from '@/components/Card';
@@ -56,7 +57,7 @@ function Tile({ label, children }: { label: string; children: React.ReactNode })
 
 export default function BienDetail() {
   const { c } = useTheme();
-  const insets = useSafeAreaInsets();
+  const insets = { ...useSafeAreaInsets(), bottom: useBottomInset() };
   const { id } = useLocalSearchParams<{ id: string }>();
   const { payments, tenants, setPropertyPhoto, organizations, organizationId, remote: isRemote } = useStore();
   const { can } = usePermissions();

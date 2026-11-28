@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { KeyboardAvoidingView, Platform, ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { useBottomInset } from '@/lib/insets';
 import { Button } from '@/components/Button';
 import { EmptyState } from '@/components/EmptyState';
 import { FormError } from '@/components/FormError';
@@ -20,7 +21,7 @@ import { space, useTheme } from '@/theme';
 /** Bien géré pour un propriétaire (agence) : son nom, son numéro et la commission prélevée sur les loyers. */
 export default function Mandant() {
   const { c } = useTheme();
-  const insets = useSafeAreaInsets();
+  const insets = { ...useSafeAreaInsets(), bottom: useBottomInset() };
   const { id } = useLocalSearchParams<{ id: string }>();
   const { properties, setLandlord } = useStore();
   const { can } = usePermissions();

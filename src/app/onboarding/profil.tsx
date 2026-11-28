@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { useBottomInset } from '@/lib/insets';
 import { Button } from '@/components/Button';
 import { StepHeader } from '@/components/StepHeader';
 import { PhoneField } from '@/components/PhoneField';
@@ -18,7 +19,7 @@ import { fonts, space, useTheme } from '@/theme';
 
 export default function OnboardingProfil() {
   const { c } = useTheme();
-  const insets = useSafeAreaInsets();
+  const insets = { ...useSafeAreaInsets(), bottom: useBottomInset() };
   const { profile, session, setProfile, signOut, invitations } = useStore();
   const [firstName, setFirstName] = useState(profile.firstName);
   const [lastName, setLastName] = useState(profile.lastName);

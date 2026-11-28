@@ -12,6 +12,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Button } from "./Button";
 import { FormError } from "./FormError";
 import { Text } from "./Text";
+import { useBottomInset } from '@/lib/insets';
 import { errorMessage } from "@/lib/api";
 import { radius, space, useTheme } from "@/theme";
 
@@ -48,7 +49,7 @@ export function ConfirmSheet({
   onClose,
 }: Props) {
   const { c } = useTheme();
-  const insets = useSafeAreaInsets();
+  const insets = { ...useSafeAreaInsets(), bottom: useBottomInset() };
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
 

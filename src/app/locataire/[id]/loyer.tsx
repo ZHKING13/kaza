@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { useBottomInset } from '@/lib/insets';
 import { Amount } from '@/components/Amount';
 import { Button } from '@/components/Button';
 import { Card } from '@/components/Card';
@@ -37,7 +38,7 @@ function Toggle({ on, label, onPress }: { on: boolean; label: string; onPress: (
 /** Révision du loyer : historique des montants, nouveau loyer à partir d'un mois (jamais un mois passé). */
 export default function RevisionLoyer() {
   const { c, status } = useTheme();
-  const insets = useSafeAreaInsets();
+  const insets = { ...useSafeAreaInsets(), bottom: useBottomInset() };
   const { id } = useLocalSearchParams<{ id: string }>();
   const { tenants, units, period, payments, reviseRent, cancelRentRevision, remote: isRemote } = useStore();
   const { can } = usePermissions();

@@ -5,6 +5,7 @@ import { useMemo, useState } from 'react';
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, View } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { useBottomInset } from '@/lib/insets';
 import { Button } from '@/components/Button';
 import { Card } from '@/components/Card';
 import { Chip } from '@/components/Chip';
@@ -61,7 +62,7 @@ function contractEnd(entryDate: string, years: number): string {
 
 export default function NouveauLocataire() {
   const { c, status } = useTheme();
-  const insets = useSafeAreaInsets();
+  const insets = { ...useSafeAreaInsets(), bottom: useBottomInset() };
   const params = useLocalSearchParams<{ unitId?: string }>();
   const { units, tenants, properties, addTenant, today, settings, profile } = useStore();
 

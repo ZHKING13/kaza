@@ -7,6 +7,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Button } from './Button';
 import { Text } from './Text';
+import { useBottomInset } from '@/lib/insets';
 import { radius, space, useTheme } from '@/theme';
 
 /** Une vérification au plus toutes les 30 minutes au retour dans l'application */
@@ -25,7 +26,7 @@ function criticalIndex(manifest: unknown): number {
  */
 export function UpdateBridge() {
   const { c } = useTheme();
-  const insets = useSafeAreaInsets();
+  const insets = { ...useSafeAreaInsets(), bottom: useBottomInset() };
   const [critical, setCritical] = useState(false);
   const lastCheck = useRef(0);
 

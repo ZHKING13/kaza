@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { KeyboardAvoidingView, Platform, ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { useBottomInset } from '@/lib/insets';
 import { Button } from '@/components/Button';
 import { EmptyState } from '@/components/EmptyState';
 import { FormError } from '@/components/FormError';
@@ -18,7 +19,7 @@ import { space, useTheme } from '@/theme';
 /** Ajoute des unités à un bien existant, en partant de la dernière unité saisie. */
 export default function AjouterUnites() {
   const { c, status } = useTheme();
-  const insets = useSafeAreaInsets();
+  const insets = { ...useSafeAreaInsets(), bottom: useBottomInset() };
   const { id } = useLocalSearchParams<{ id: string }>();
   const { properties, units: allUnits, addUnits } = useStore();
   const property = properties.find((p) => p.id === id);

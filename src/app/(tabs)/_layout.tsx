@@ -2,13 +2,17 @@ import { Tabs } from 'expo-router/js-tabs';
 import { Building2, Ellipsis, House, Users, Wallet } from 'lucide-react-native';
 
 import { useMonthTotals } from '@/data/store';
+import { useBottomInset } from '@/lib/insets';
 import { fonts, useTheme } from '@/theme';
 
 export default function TabLayout() {
   const { c, status } = useTheme();
   const { lateCount } = useMonthTotals();
+  // Marge sous la barre d'onglets : touches Android en bas de l'écran comprises (voir useBottomInset)
+  const bottom = useBottomInset();
   return (
     <Tabs
+      safeAreaInsets={{ bottom }}
       screenOptions={{
         headerShown: false,
         tabBarActiveTintColor: c.primary,

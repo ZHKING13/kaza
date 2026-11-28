@@ -6,6 +6,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Button } from './Button';
 import { Text } from './Text';
+import { useBottomInset } from '@/lib/insets';
 import { onPlanLimit, type PlanLimitError } from '@/lib/api';
 import { radius, space, useTheme } from '@/theme';
 
@@ -15,7 +16,7 @@ import { radius, space, useTheme } from '@/theme';
  */
 export function PlanLimitSheet() {
   const { c } = useTheme();
-  const insets = useSafeAreaInsets();
+  const insets = { ...useSafeAreaInsets(), bottom: useBottomInset() };
   const [error, setError] = useState<PlanLimitError | null>(null);
 
   useEffect(() => onPlanLimit(setError), []);

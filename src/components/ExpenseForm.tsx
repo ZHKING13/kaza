@@ -10,6 +10,7 @@ import { DateField } from './DateField';
 import { FormError } from './FormError';
 import { Text } from './Text';
 import { TextField } from './TextField';
+import { useBottomInset } from '@/lib/insets';
 import { expenseCategories, expenseCategoryIds, expenseMethodIds, expenseMethods } from '@/data/expenses';
 import { useStore } from '@/data/store';
 import type { Expense, ExpenseCategory, ExpenseMethod } from '@/data/types';
@@ -28,7 +29,7 @@ type Props = {
 /** Saisie ou modification d'une dépense : montant, catégorie, date, unité, moyen, fournisseur, justificatif. */
 export function ExpenseForm({ propertyId, expense, readOnly }: Props) {
   const { c, status } = useTheme();
-  const insets = useSafeAreaInsets();
+  const insets = { ...useSafeAreaInsets(), bottom: useBottomInset() };
   const { units, today, addExpense, updateExpense, setExpenseReceipt } = useStore();
   const propertyUnits = units.filter((u) => u.propertyId === propertyId);
 

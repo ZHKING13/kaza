@@ -6,6 +6,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Button } from './Button';
 import { Chip } from './Chip';
 import { FormError } from './FormError';
+import { useBottomInset } from '@/lib/insets';
 import { errorMessage } from '@/lib/api';
 import { Text } from './Text';
 import { pickImage } from '@/lib/images';
@@ -46,7 +47,7 @@ export function PropertyForm({
   compact?: boolean;
 }) {
   const { c, status } = useTheme();
-  const insets = useSafeAreaInsets();
+  const insets = { ...useSafeAreaInsets(), bottom: useBottomInset() };
   const { addProperty, profile } = useStore();
   // Ville proposée selon le pays du numéro du bailleur ; ses voisines ensuite
   const homeCountry = splitPhone(profile.phone || '', countries[0]).country;

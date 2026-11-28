@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { Modal, Pressable, ScrollView, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { useBottomInset } from '@/lib/insets';
 import { countries, type Country, groupDigits, splitPhone } from '@/data/countries';
 import { noWebOutline } from '@/lib/web';
 import { fonts, radius, space, useTheme } from '@/theme';
@@ -27,7 +28,7 @@ type Props = {
  */
 export function PhoneField({ label, country, national, onChange, helper, error, autoFocus }: Props) {
   const { c, status } = useTheme();
-  const insets = useSafeAreaInsets();
+  const insets = { ...useSafeAreaInsets(), bottom: useBottomInset() };
   const [open, setOpen] = useState(false);
   const [focused, setFocused] = useState(false);
   const digits = national.replace(/\D/g, '');
