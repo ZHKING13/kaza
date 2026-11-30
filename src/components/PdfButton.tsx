@@ -2,7 +2,7 @@ import { FileText } from 'lucide-react-native';
 import { useState } from 'react';
 import { View } from 'react-native';
 
-import { sharePdf } from '@/lib/pdf';
+import { openPdfTab, sharePdf } from '@/lib/pdf';
 import { useTheme } from '@/theme';
 
 import { Button } from './Button';
@@ -34,9 +34,13 @@ export function PdfButton({
         onPress={async () => {
           setBusy(true);
           setError(undefined);
+          const doc = html();
+          // Document à télécharger : sur le web, l'onglet s'ouvre pendant le clic, sinon le navigateur le bloque
+          const tab = typeof doc === 'string' ? null : openPdfTab();
           try {
-            await sharePdf(await html(), fileName);
+            await sharePdf(await doc, fileName, tab);
           } catch {
+            tab?.close();
             setError('Le PDF n’a pas pu être créé. Réessayez dans un instant.');
           } finally {
             setBusy(false);

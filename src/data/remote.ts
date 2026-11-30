@@ -274,12 +274,23 @@ export type ApiInspection = Omit<Inspection, 'photos'> & { photos: { id: string;
 /** Corps envoyé : l'état des lieux sans ses photos (envoyées une à une) ni sa date de signature (posée par le serveur) */
 export type InspectionBody = Omit<Inspection, 'kind' | 'photos' | 'signedAt'>;
 
-export const toInspection = (i: ApiInspection): Inspection => ({ ...i, photos: i.photos.map((p) => ({ id: p.id, url: p.url })) });
+export const toInspection = ({ updatedAt: _updatedAt, ...i }: ApiInspection & { updatedAt?: string }): Inspection => ({
+  ...i,
+  photos: i.photos.map((p) => ({ id: p.id, url: p.url })),
+});
 
-export const inspectionBody = (i: Inspection): InspectionBody => {
-  const { kind: _kind, photos: _photos, signedAt: _signedAt, ...body } = i;
-  return body;
-};
+/** Champs acceptés par le serveur, un par un : un état des lieux reçu du serveur porte aussi `updatedAt`, refusé */
+export const inspectionBody = (i: Inspection): InspectionBody => ({
+  id: i.id,
+  date: i.date,
+  rooms: i.rooms,
+  meters: i.meters,
+  keys: i.keys,
+  observations: i.observations,
+  deductions: i.deductions,
+  landlordSignature: i.landlordSignature,
+  tenantSignature: i.tenantSignature,
+});
 
 export type ApiLeaseContract = {
   usage: LeaseUsage;
@@ -665,6 +676,9 @@ export const remote = {
     ),
 
   /** État des lieux entier, toujours avec le même identifiant */
+  /** États des lieux du bail tels qu'enregistrés sur le serveur */
+  inspections: (orgId: string, leaseId: string) => api.get<ApiInspection[]>(`/user/organizations/${orgId}/leases/${leaseId}/inspections`),
+
   saveInspection: (orgId: string, leaseId: string, kind: InspectionKind, body: InspectionBody) =>
     api.put<ApiInspection>(`/user/organizations/${orgId}/leases/${leaseId}/inspections/${kind}`, body),
 

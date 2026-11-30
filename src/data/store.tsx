@@ -46,6 +46,7 @@ import {
   remote,
   type RemoteData,
   type Role,
+  toInspection,
 } from './remote';
 import { allocatePayment, leaseMonths, type LeaseMonth } from './allocation';
 import { buildReport, type Report } from './report';
@@ -486,6 +487,8 @@ type Store = State & {
   removeContractPage: (tenantId: string, pageId: string) => Promise<void>;
   /** État des lieux d'entrée ou de sortie, enregistré en entier (ses photos gardées telles quelles) */
   saveInspection: (tenantId: string, inspection: Inspection) => Promise<void>;
+  /** Relit les états des lieux sur le serveur (un autre membre a pu en commencer un) ; null sans compte en ligne */
+  loadInspections: (tenantId: string) => Promise<Partial<Record<InspectionKind, Inspection>> | null>;
   /** Photo d'un état des lieux déjà enregistré ; renvoie son identifiant (à mettre dans la pièce) */
   addInspectionPhoto: (tenantId: string, kind: InspectionKind, uri: string) => Promise<string>;
   removeInspectionPhoto: (tenantId: string, kind: InspectionKind, photoId: string) => Promise<void>;
@@ -1558,6 +1561,15 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           return;
         }
         apply();
+      },
+      loadInspections: async (tenantId) => {
+        if (!online || !organizationRef.current) return null;
+        const list = await remote.inspections(organizationRef.current, tenantId);
+        const found: Partial<Record<InspectionKind, Inspection>> = Object.fromEntries(list.map((i) => [i.kind, toInspection(i)]));
+        const current = stateRef.current.tenants.find((t) => t.id === tenantId);
+        // Ce qui attend encore d'être envoyé depuis ce téléphone reste prioritaire
+        dispatch({ type: 'updateTenant', tenantId, patch: { inspections: { ...found, ...current?.inspections } } });
+        return found;
       },
       saveInspection: async (tenantId, inspection) => {
         const tenant = state.tenants.find((t) => t.id === tenantId)!;

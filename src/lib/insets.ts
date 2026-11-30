@@ -3,6 +3,8 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 /** Barre de navigation Android la plus haute qu'on accepte de deviner (3 boutons : 48 dp) */
 const MAX_GUESS = 56;
+/** Au-delà, la fenêtre est réduite (écran partagé, fenêtre flottante) : ce n'est pas la barre de navigation */
+const MAX_DIFFERENCE = 100;
 
 /**
  * Marge à laisser en bas de l'écran pour ne pas passer sous la barre de navigation du système.
@@ -16,5 +18,5 @@ export function useBottomInset(): number {
   const { height: window } = useWindowDimensions();
   if (Platform.OS !== "android" || insets.bottom > 0) return insets.bottom;
   const guess = Dimensions.get("screen").height - window;
-  return guess > 0 ? Math.min(Math.round(guess), MAX_GUESS) : 0;
+  return guess > 0 && guess <= MAX_DIFFERENCE ? Math.min(Math.round(guess), MAX_GUESS) : 0;
 }

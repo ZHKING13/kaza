@@ -7,10 +7,12 @@ import { Platform } from 'react-native';
  * Transforme le HTML en PDF A4 et ouvre le partage (WhatsApp, e-mail, enregistrer…).
  * Sur le web, le document s'ouvre dans un nouvel onglet avec la boîte d'impression.
  */
-export async function sharePdf(html: string, fileName: string): Promise<void> {
+export async function sharePdf(html: string, fileName: string, opened?: Window | null): Promise<void> {
   if (Platform.OS === 'web') {
-    const w = window.open('', '_blank');
+    // `opened` : onglet ouvert au moment du clic, quand le document vient du serveur (sinon le navigateur le bloque)
+    const w = opened ?? window.open('', '_blank');
     if (!w) throw new Error('popup');
+    w.document.open();
     w.document.write(html);
     w.document.close();
     w.focus();
@@ -23,4 +25,12 @@ export async function sharePdf(html: string, fileName: string): Promise<void> {
   if (target.exists) target.delete();
   new File(uri).moveSync(target);
   await Sharing.shareAsync(target.uri, { mimeType: 'application/pdf', UTI: 'com.adobe.pdf', dialogTitle: fileName.replace(/-/g, ' ') });
+}
+
+/** Web : ouvre l'onglet du document tout de suite (pendant le clic), à remplir quand il est prêt. */
+export function openPdfTab(): Window | null {
+  if (Platform.OS !== 'web') return null;
+  const w = window.open('', '_blank');
+  w?.document.write('<p style="font-family:sans-serif;padding:24px">Préparation du document…</p>');
+  return w;
 }

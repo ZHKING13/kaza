@@ -1,7 +1,7 @@
 import * as Crypto from 'expo-crypto';
 import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { Camera, Check, ClipboardCheck, ImagePlus, Plus, Trash2 } from 'lucide-react-native';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Image, KeyboardAvoidingView, Platform, Pressable, ScrollView, View } from 'react-native';
 
 import { Button } from '@/components/Button';
@@ -40,7 +40,7 @@ export default function EtatDesLieux() {
   const { c } = useTheme();
   const { id, kind: kindParam } = useLocalSearchParams<{ id: string; kind?: string }>();
   const kind: InspectionKind = kindParam === 'exit' ? 'exit' : 'entry';
-  const { tenants, units, properties, profile, identity, today, saveInspection, addInspectionPhoto } = useStore();
+  const { tenants, units, properties, profile, identity, today, saveInspection, addInspectionPhoto, loadInspections } = useStore();
   const { can } = usePermissions();
   const tenant = tenants.find((t) => t.id === id);
   const unit = units.find((u) => u.id === tenant?.unitId);
@@ -54,6 +54,19 @@ export default function EtatDesLieux() {
       ? newInspection(Crypto.randomUUID(), kind, property.type, isoDay(kind === 'entry' && tenant?.entryDate ? tenant.entryDate : today.toISOString()), kind === 'exit' ? entry : undefined)
       : null),
   );
+  // Pas encore d'état des lieux sur ce téléphone : un autre membre a pu le commencer. Sa version (et son
+  // identifiant) remplace le brouillon vide ; sinon les deux enregistrements se heurteraient sur le serveur.
+  const blank = useRef(saved ? null : draft);
+  useEffect(() => {
+    if (saved) return;
+    loadInspections(id)
+      .then((found) => {
+        const server = found?.[kind];
+        if (server) setDraft((d) => (d === blank.current ? server : d));
+      })
+      .catch(() => {});
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const [busy, setBusy] = useState(false);
   const [photoBusy, setPhotoBusy] = useState<string>();
   const [error, setError] = useState<string>();
