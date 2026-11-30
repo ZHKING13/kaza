@@ -89,6 +89,8 @@ export type OutboxEntry = OutboxOp & {
   label: string;
   createdAt: string;
   attempts: number;
+  /** Raison du dernier échec (réseau, serveur…), montrée dans le bandeau */
+  lastError?: string;
 };
 
 /** Écriture à envoyer, avant sa mise en file */
@@ -211,9 +213,18 @@ export async function sendOutboxEntry(entry: OutboxEntry): Promise<OutboxResult>
  * Faux si le serveur l'a refusée (données invalides, unité déjà louée…) : la rejouer ne changerait rien.
  */
 export function isRetryable(error: unknown): boolean {
-  if (!(error instanceof ApiError)) return true;
-  return error.key === 'network' || error.status >= 500 || error.status === 429 || error.status === 408;
+  // Erreur sur le téléphone (photo illisible…) : la rejouer ne changerait rien
+  if (!(error instanceof ApiError)) return false;
+  return isNetworkError(error) || error.status >= 500 || error.status === 429 || error.status === 408;
 }
+
+export const isNetworkError = (error: unknown) => error instanceof ApiError && error.key === 'network';
+
+/**
+ * Erreur du serveur répétée sur la même écriture : au-delà, elle est mise de côté (et signalée) pour ne pas bloquer
+ * les suivantes. Sans réseau, on attend sans limite.
+ */
+export const MAX_SERVER_ATTEMPTS = 5;
 
 /** Délai avant la prochaine tentative : 5 s, 10 s, 20 s… plafonné à 2 min. */
 export function retryDelay(attempts: number): number {

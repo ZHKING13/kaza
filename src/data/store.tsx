@@ -33,7 +33,7 @@ import {
   tenantRent,
   toCalendar,
 } from './rent';
-import { isRetryable, type OutboxDraft, type OutboxEntry, type OutboxFailure, type OutboxResult, retryDelay, sendOutboxEntry } from './outbox';
+import { isNetworkError, isRetryable, MAX_SERVER_ATTEMPTS, type OutboxDraft, type OutboxEntry, type OutboxFailure, type OutboxResult, retryDelay, sendOutboxEntry } from './outbox';
 import {
   type ApiOrganization,
   type ApiIdentity,
@@ -217,7 +217,7 @@ type Action =
   | { type: 'noOrganization' }
   | { type: 'enqueue'; entry: OutboxEntry }
   | { type: 'dequeue'; key: string }
-  | { type: 'outboxAttempt'; key: string }
+  | { type: 'outboxAttempt'; key: string; error?: string }
   | { type: 'outboxFailed'; failure: OutboxFailure }
   | { type: 'dismissOutboxFailures' }
   | { type: 'replaceLeasePayments'; leaseId: string; removeIds: string[]; payments: Payment[] }
@@ -315,7 +315,10 @@ function reducer(state: State, action: Action): State {
     case 'dequeue':
       return { ...state, outbox: state.outbox.filter((e) => e.key !== action.key) };
     case 'outboxAttempt':
-      return { ...state, outbox: state.outbox.map((e) => (e.key === action.key ? { ...e, attempts: e.attempts + 1 } : e)) };
+      return {
+        ...state,
+        outbox: state.outbox.map((e) => (e.key === action.key ? { ...e, attempts: e.attempts + 1, lastError: action.error } : e)),
+      };
     case 'outboxFailed':
       return {
         ...state,
@@ -535,7 +538,7 @@ type Store = State & {
   /** Contrat de la dernière demande : tel qu'envoyé, ou signé avec le certificat */
   signatureDocument: (tenantId: string) => Promise<string>;
   /** Relance tout de suite l'envoi des écritures en attente */
-  retryOutbox: () => void;
+  retryOutbox: () => Promise<void>;
   dismissOutboxFailures: () => void;
 };
 
@@ -812,8 +815,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           afterSent(result);
           dispatch({ type: 'dequeue', key: next.key });
         } catch (error) {
-          if (isRetryable(error)) {
-            dispatch({ type: 'outboxAttempt', key: next.key });
+          const serverGaveUp = !isNetworkError(error) && next.attempts + 1 >= MAX_SERVER_ATTEMPTS;
+          if (isRetryable(error) && !serverGaveUp) {
+            dispatch({ type: 'outboxAttempt', key: next.key, error: errorMessage(error) });
             scheduleRetry(next.attempts + 1);
             blocked = true;
             break;
@@ -1095,7 +1099,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           dispatch({ type: 'noOrganization' });
         }
       },
-      retryOutbox: () => void flushRef.current(),
+      retryOutbox: () => flushRef.current(),
       dismissOutboxFailures: () => dispatch({ type: 'dismissOutboxFailures' }),
       completeOnboarding: async () => {
         if (online) await ensureOrganization();

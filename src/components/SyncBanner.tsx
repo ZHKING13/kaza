@@ -1,5 +1,6 @@
 import { CloudOff, TriangleAlert } from 'lucide-react-native';
-import { Pressable, View } from 'react-native';
+import { useState } from 'react';
+import { ActivityIndicator, Pressable, View } from 'react-native';
 
 import { useStore } from '@/data/store';
 import { fonts, radius, space, useTheme } from '@/theme';
@@ -17,7 +18,7 @@ function Banner({
   color: string;
   title: string;
   lines: string[];
-  action: { label: string; onPress: () => void };
+  action: { label: string; onPress: () => void; busy?: boolean };
 }) {
   const { c } = useTheme();
   return (
@@ -46,6 +47,7 @@ function Banner({
       </View>
       <Pressable
         accessibilityRole="button"
+        disabled={action.busy}
         onPress={action.onPress}
         style={({ pressed }) => ({
           alignSelf: 'flex-start',
@@ -58,9 +60,12 @@ function Banner({
           borderWidth: 1,
           borderColor: c.border,
         })}>
-        <Text variant="small" tone="primary" style={{ fontFamily: fonts.semibold }}>
-          {action.label}
-        </Text>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+          {action.busy ? <ActivityIndicator size="small" color={c.primary} /> : null}
+          <Text variant="small" tone="primary" style={{ fontFamily: fonts.semibold }}>
+            {action.busy ? 'Envoi en cours…' : action.label}
+          </Text>
+        </View>
       </Pressable>
     </View>
   );
@@ -73,6 +78,7 @@ function Banner({
 export function SyncBanner() {
   const { c, status } = useTheme();
   const { outbox, outboxFailures, retryOutbox, dismissOutboxFailures } = useStore();
+  const [sending, setSending] = useState(false);
   if (!outbox.length && !outboxFailures.length) return null;
   const n = outbox.length;
   const f = outboxFailures.length;
@@ -85,10 +91,19 @@ export function SyncBanner() {
           title={`${n} enregistrement${n > 1 ? 's' : ''} en attente d’envoi`}
           lines={[
             'Enregistré sur ce téléphone. Envoi automatique dès le retour du réseau.',
+            // Pourquoi ça n'est pas parti : sans cette ligne, « Réessayer » semble ne rien faire
+            ...(outbox[0].lastError ? [`Dernier essai (${outbox[0].label}) : ${outbox[0].lastError}`] : []),
             ...outbox.slice(0, 3).map((e) => `• ${e.label}`),
             ...(n > 3 ? [`• et ${n - 3} autre${n - 3 > 1 ? 's' : ''}`] : []),
           ]}
-          action={{ label: 'Réessayer maintenant', onPress: retryOutbox }}
+          action={{
+            label: 'Réessayer maintenant',
+            busy: sending,
+            onPress: () => {
+              setSending(true);
+              retryOutbox().finally(() => setSending(false));
+            },
+          }}
         />
       ) : null}
       {f ? (
