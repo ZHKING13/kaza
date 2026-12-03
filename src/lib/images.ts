@@ -57,13 +57,27 @@ export async function takePhoto({ maxSide, format }: PickOptions): Promise<strin
 const typeOf = (uri: string) => (uri.startsWith('data:image/png') || uri.endsWith('.png') ? 'image/png' : 'image/jpeg');
 
 /** Corps multipart (champ `file`) d'une image : data URI, fichier local, ou lien. */
-export async function imageForm(uri: string, baseName: string): Promise<FormData> {
+/**
+ * Fichier à envoyer au serveur. Sur le téléphone, il part par le module d'envoi natif (plus fiable que fetch avec un
+ * FormData sur Android) ; sur le web, dans un FormData.
+ */
+export type NativeUpload = {
+  kind: 'nativeUpload';
+  /** Fichier local (file://) */
+  uri: string;
+  mimeType: string;
+  /** Champs texte envoyés avec le fichier */
+  fields: Record<string, string>;
+};
+
+export async function imageForm(uri: string, baseName: string, fields: Record<string, string> = {}): Promise<FormData | NativeUpload> {
   const type = typeOf(uri);
   const name = `${baseName}.${type === 'image/png' ? 'png' : 'jpg'}`;
-  const form = new FormData();
   if (Platform.OS === 'web') {
+    const form = new FormData();
     const blob = await (await fetch(uri)).blob();
     form.append('file', blob, name);
+    for (const [key, value] of Object.entries(fields)) form.append(key, value);
     return form;
   }
   let fileUri = uri;
@@ -71,9 +85,11 @@ export async function imageForm(uri: string, baseName: string): Promise<FormData
     const file = new File(Paths.cache, `${Date.now()}-${name}`);
     file.write(uri.slice(uri.indexOf(',') + 1), { encoding: 'base64' });
     fileUri = file.uri;
+  } else if (!new File(uri).exists) {
+    // Photo d'une ancienne version, effacée du téléphone : inutile de réessayer
+    throw new Error('La photo n’est plus sur ce téléphone. Ajoutez-la de nouveau.');
   }
-  form.append('file', { uri: fileUri, name, type } as unknown as Blob);
-  return form;
+  return { kind: 'nativeUpload', uri: fileUri, mimeType: type, fields };
 }
 
 /** Télécharge une image (lien signé) en data URI, pour l'imprimer hors ligne dans les quittances. */

@@ -684,8 +684,7 @@ export const remote = {
 
   /** Photo d'un état des lieux, sous l'identifiant choisi par le téléphone ; `uri` : data URI ou fichier local */
   addInspectionPhoto: async (orgId: string, leaseId: string, kind: InspectionKind, photoId: string, uri: string) => {
-    const form = await imageForm(uri, `edl-${photoId}`);
-    form.append('id', photoId);
+    const form = await imageForm(uri, `edl-${photoId}`, { id: photoId });
     return api.upload<ApiInspection['photos'][number]>('POST', `/user/organizations/${orgId}/leases/${leaseId}/inspections/${kind}/photos`, form);
   },
 

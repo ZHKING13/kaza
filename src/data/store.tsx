@@ -3,7 +3,7 @@ import * as Crypto from 'expo-crypto';
 import { createContext, type ReactNode, useContext, useEffect, useMemo, useReducer, useRef } from 'react';
 import { AppState, Platform } from 'react-native';
 
-import { api, errorMessage, newIdempotencyKey } from '@/lib/api';
+import { api, errorMessage, newIdempotencyKey, serverRepliedWithin } from '@/lib/api';
 import { endSession } from '@/lib/auth';
 import { isApiConfigured } from '@/lib/config';
 import { formatAmount, formatDate, formatPeriod, periodOf } from '@/lib/format';
@@ -815,7 +815,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           afterSent(result);
           dispatch({ type: 'dequeue', key: next.key });
         } catch (error) {
-          const serverGaveUp = !isNetworkError(error) && next.attempts + 1 >= MAX_SERVER_ATTEMPTS;
+          // Erreur du serveur répétée, ou fichier qui ne passe pas alors que le serveur répond au reste (relu il y a
+          // moins de 10 minutes : une autre requête a eu sa réponse) : mis de côté et signalé, pour ne pas bloquer les enregistrements suivants
+          const isFile = next.kind === 'putImage' || next.kind === 'addContractPage' || next.kind === 'addInspectionPhoto';
+          const serverReachable = serverRepliedWithin(10 * 60_000);
+          const serverGaveUp =
+            next.attempts + 1 >= MAX_SERVER_ATTEMPTS && (!isNetworkError(error) || (isFile && serverReachable));
           if (isRetryable(error) && !serverGaveUp) {
             dispatch({ type: 'outboxAttempt', key: next.key, error: errorMessage(error) });
             scheduleRetry(next.attempts + 1);

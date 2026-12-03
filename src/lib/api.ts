@@ -1,4 +1,7 @@
+import { File, UploadType } from 'expo-file-system';
+
 import { apiConfig } from './config';
+import type { NativeUpload } from './images';
 import { tokens } from './tokens';
 
 /**
@@ -39,6 +42,10 @@ type RequestOptions = {
 
 let sessionExpiredHandler: (() => void) | null = null;
 
+/** Dernière réponse du serveur (quelle qu'elle soit) : le serveur est joignable */
+let lastServerReply = 0;
+export const serverRepliedWithin = (ms: number) => Date.now() - lastServerReply < ms;
+
 /** Erreurs du serveur quand l'offre en vigueur ne permet pas l'action */
 export const planLimitKeys = ['unitsLimit', 'membersLimit', 'featureLocked', 'messagesQuota'] as const;
 export type PlanLimitError = ApiError & { data?: { suggestedPlan?: string | null; suggestedPlanLabel?: string | null } };
@@ -61,11 +68,13 @@ async function send<T>(method: string, path: string, { body, auth, idempotencyKe
     'x-api-key': apiConfig.key,
     'x-custom-lang': 'fr',
   };
-  const multipart = typeof FormData !== 'undefined' && body instanceof FormData;
+  const multipart = (typeof FormData !== 'undefined' && body instanceof FormData) || isNativeUpload(body);
   if (body !== undefined && !multipart) headers['Content-Type'] = 'application/json';
   if (idempotencyKey) headers['Idempotency-Key'] = idempotencyKey;
   const access = tokens.getAccess();
   if (auth && access) headers.Authorization = `Bearer ${access}`;
+
+  if (isNativeUpload(body)) return sendFile<T>(method, path, body, headers);
 
   let res: Response;
   try {
@@ -78,6 +87,7 @@ async function send<T>(method: string, path: string, { body, auth, idempotencyKe
     throw new ApiError('Pas de connexion. Vérifiez internet et réessayez.', 'network', 0);
   }
 
+  lastServerReply = Date.now();
   const json = (await res.json().catch(() => ({}))) as {
     message?: string;
     statusCodeKey?: string;
@@ -92,6 +102,43 @@ async function send<T>(method: string, path: string, { body, auth, idempotencyKe
     );
     if (isPlanLimit(error)) for (const listener of planLimitListeners) listener(error);
     throw error;
+  }
+  return json.data as T;
+}
+
+const isNativeUpload = (body: unknown): body is NativeUpload =>
+  typeof body === 'object' && body !== null && (body as { kind?: string }).kind === 'nativeUpload';
+
+/** Fichier envoyé par le module natif d'Expo (multipart), avec les mêmes en-têtes et la même gestion d'erreurs. */
+async function sendFile<T>(method: string, path: string, upload: NativeUpload, headers: Record<string, string>): Promise<T> {
+  let result: { status: number; body: string };
+  try {
+    result = await new File(upload.uri).upload(`${apiConfig.url}/api/v1${path}`, {
+      httpMethod: method === 'PUT' ? 'PUT' : 'POST',
+      uploadType: UploadType.MULTIPART,
+      fieldName: 'file',
+      mimeType: upload.mimeType,
+      headers,
+      parameters: upload.fields,
+    });
+  } catch (error) {
+    const detail = error instanceof Error && error.message ? ` (${error.message.slice(0, 120)})` : '';
+    throw new ApiError(`L’envoi du fichier n’a pas abouti. Vérifiez internet et réessayez.${detail}`, 'network', 0);
+  }
+  lastServerReply = Date.now();
+  let json: { message?: string; statusCodeKey?: string; data?: unknown } = {};
+  try {
+    json = JSON.parse(result.body);
+  } catch {
+    // corps vide ou non JSON
+  }
+  if (result.status < 200 || result.status >= 300) {
+    throw new ApiError(
+      json.message ?? 'Le serveur n’a pas pu traiter la demande. Réessayez.',
+      json.statusCodeKey ?? 'unknown',
+      result.status,
+      (json.data ?? undefined) as Record<string, unknown> | undefined,
+    );
   }
   return json.data as T;
 }
@@ -153,7 +200,7 @@ export const api = {
   patch: <T>(path: string, body: unknown, options?: RequestOptions) =>
     request<T>('PATCH', path, { ...options, body, auth: options?.auth ?? true }),
   /** Envoi d'un fichier (multipart/form-data) */
-  upload: <T>(method: 'PUT' | 'POST', path: string, form: FormData) =>
+  upload: <T>(method: 'PUT' | 'POST', path: string, form: FormData | NativeUpload) =>
     request<T>(method, path, { body: form, auth: true }),
   put: <T>(path: string, body: unknown, options?: RequestOptions) =>
     request<T>('PUT', path, { ...options, body, auth: options?.auth ?? true }),
