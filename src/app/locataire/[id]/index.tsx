@@ -1,5 +1,6 @@
 import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { DoorOpen, FileText, LogOut, MessageCircle, Phone, Plus } from 'lucide-react-native';
+import { useState } from 'react';
 import { Pressable, ScrollView, View } from 'react-native';
 
 import { Amount } from '@/components/Amount';
@@ -15,11 +16,13 @@ import { OnlinePayment } from '@/components/OnlinePayment';
 import { TenantSpace } from '@/components/TenantSpace';
 import { MethodDot } from '@/components/MethodDot';
 import { PdfButton } from '@/components/PdfButton';
+import { SegmentedTabs } from '@/components/SegmentedTabs';
 import { SettlementSummary } from '@/components/SettlementSummary';
 import { useSettlementDoc } from '@/data/documents';
 import { StatusBadge } from '@/components/StatusBadge';
 import { Text } from '@/components/Text';
 import { byMethod, methods } from '@/data/methods';
+import { addMonthsToPeriod } from '@/data/rent';
 import { useFormerTenants, useLeaseMonths, usePermissions, useStore, useTenantSummaries } from '@/data/store';
 import type { Payment } from '@/data/types';
 import { formatAmount, formatDate, formatPeriod, formatPhone } from '@/lib/format';
@@ -92,8 +95,41 @@ function History({ items }: { items: Payment[] }) {
   );
 }
 
+type Tab = 'resume' | 'paiements' | 'bail' | 'documents';
+const TABS: { key: Tab; label: string }[] = [
+  { key: 'resume', label: 'Résumé' },
+  { key: 'paiements', label: 'Paiements' },
+  { key: 'bail', label: 'Bail' },
+  { key: 'documents', label: 'Documents' },
+];
+
+/** Bouton carré à icône seule (WhatsApp, appel) */
+function IconButton({ label, icon: Icon, onPress }: { label: string; icon: typeof Phone; onPress: () => void }) {
+  const { c } = useTheme();
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      onPress={onPress}
+      style={({ pressed }) => ({
+        width: 52,
+        minHeight: 52,
+        borderRadius: radius.md,
+        borderWidth: 1,
+        borderColor: c.border,
+        backgroundColor: pressed ? c.surfaceAlt : c.surface,
+        alignItems: 'center',
+        justifyContent: 'center',
+      })}>
+      <Icon size={22} color={c.primary} />
+    </Pressable>
+  );
+}
+
 export default function LocataireDetail() {
   const { c, status } = useTheme();
+  const { onglet } = useLocalSearchParams<{ onglet?: Tab }>();
+  const [tab, setTab] = useState<Tab>(onglet && TABS.some((t) => t.key === onglet) ? onglet : 'resume');
   const { id } = useLocalSearchParams<{ id: string }>();
   const { payments, period, organizationId } = useStore();
   const { can } = usePermissions();
@@ -175,105 +211,172 @@ export default function LocataireDetail() {
     (tenant.portalUrl ? ` Pour payer ou signaler un paiement : ${tenant.portalUrl}` : '') +
     ` Kaza`;
 
+  const dotStyle = (m: { period: string; due: number; paid: number; remaining: number } | undefined, isCurrent: boolean) => {
+    if (!m || m.due === 0) return { bg: c.surfaceAlt, border: c.border, label: 'Hors bail' };
+    if (m.remaining === 0) return { bg: status.paid.fg, border: status.paid.fg, label: 'Payé' };
+    if (m.paid > 0) return { bg: status.partial.bg, border: status.partial.fg, label: 'Partiel' };
+    if (isCurrent && summary.status === 'upcoming') return { bg: c.surface, border: status.upcoming.fg, label: 'À venir' };
+    return { bg: c.surface, border: status.late.fg, label: 'En retard' };
+  };
+  // 12 derniers mois jusqu'au mois en cours, en pastilles
+  const twelve = Array.from({ length: 12 }, (_, i) => addMonthsToPeriod(period, i - 11)).map((p) => {
+    const m = leaseMonths.find((x) => x.period === p);
+    return { period: p, ...dotStyle(m, p === period) };
+  });
+  const paidCount = twelve.filter((d) => d.label === 'Payé').length;
+  const lateCount = twelve.filter((d) => d.label === 'En retard').length;
+
   return (
     <>
       <Stack.Screen options={{ title: `${tenant.firstName} ${tenant.lastName}` }} />
       <ScrollView style={{ backgroundColor: c.bg }} contentContainerStyle={{ padding: space.md, gap: space.md, paddingBottom: space.xxl }}>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.md }}>
-          <Avatar first={tenant.firstName} last={tenant.lastName} size={60} />
-          <View style={{ flex: 1, gap: 4 }}>
+          <Avatar first={tenant.firstName} last={tenant.lastName} size={56} />
+          <View style={{ flex: 1, gap: 2 }}>
             <Text variant="h2">
               {tenant.firstName} {tenant.lastName}
             </Text>
             <Text variant="small" tone="muted">
               {unit.label} · {property.name}
             </Text>
-            <StatusBadge status={summary.status} arrears={summary.arrears} style={{ alignSelf: 'flex-start' }} />
           </View>
+          <StatusBadge status={summary.status} arrears={summary.arrears} />
         </View>
         <LeaseEndBanner tenant={tenant} />
 
-        <View style={{ flexDirection: 'row', gap: space.xs }}>
-          <Button label="Appeler" icon={Phone} variant="secondary" style={{ flex: 1 }} onPress={() => callPhone(tenant.phone)} />
-          <Button
-            label={remaining > 0 && summary.status !== 'upcoming' ? 'Relancer' : 'WhatsApp'}
-            icon={MessageCircle}
-            variant="secondary"
-            style={{ flex: 1 }}
-            onPress={() =>
-              openWhatsApp(tenant.phone, remaining > 0 && summary.status !== 'upcoming' ? reminder : `Bonjour ${tenant.firstName}, `)
-            }
-          />
-        </View>
-        {remaining > 0 && canCollect ? (
-          <Button
-            label={`Encaisser ${formatAmount(remaining)}`}
-            icon={Plus}
-            onPress={() => router.push({ pathname: '/encaisser', params: { tenantId: tenant.id } })}
-          />
-        ) : null}
-
-        <Card style={{ paddingVertical: space.xxs }}>
-          <Fact label="Loyer mensuel" first>
-            <Amount value={summary.rent} />
-          </Fact>
-          <Fact label={`Payé en ${formatPeriod(period).split(' ')[0]}`}>
-            <Amount value={summary.paid} />
-          </Fact>
-          {arrears > 0 ? (
-            <Fact label={`Arriérés · ${late.length} mois`}>
-              <Amount value={arrears} color={status.late.fg} />
-            </Fact>
-          ) : null}
-          {remaining > 0 ? (
-            <Fact label="Reste dû">
-              <Amount value={remaining} color={status.late.fg} />
-            </Fact>
-          ) : null}
-          <Fact label="Échéance">
-            <Text variant="bodyStrong">le {tenant.dueDay} du mois</Text>
-          </Fact>
-          <Fact label="Avance à l’entrée">
-            <Text variant="bodyStrong">{tenant.advanceMonthsLeft ? `${tenant.advanceMonthsLeft} mois` : 'Aucune'}</Text>
-          </Fact>
-          <Fact label="Caution">
-            <Text variant="bodyStrong" style={{ fontVariant: ['tabular-nums'] }}>
-              {tenant.depositMonths ? `${tenant.depositMonths} mois · ${formatAmount(tenant.depositMonths * (tenant.rent ?? unit.rent))}` : 'Aucune'}
+        {/* Ce qui compte d'abord : ce qui reste à payer, et les trois gestes du bailleur */}
+        <Card style={{ gap: space.sm }}>
+          <View style={{ gap: 2 }}>
+            <Text variant="small" tone="muted">
+              {remaining > 0 ? 'Reste à payer' : `Loyer de ${formatPeriod(period)}`}
             </Text>
-          </Fact>
-          {tenant.entryDate ? (
-            <Fact label="Entrée">
-              <Text variant="bodyStrong">{formatDate(tenant.entryDate)}</Text>
-            </Fact>
-          ) : null}
-          <Fact label="Téléphone">
-            <Text variant="bodyStrong" style={{ fontVariant: ['tabular-nums'] }}>
-              {formatPhone(tenant.phone)}
+            <Amount value={remaining > 0 ? remaining : summary.paid} variant="amountXL" color={remaining > 0 ? status.late.fg : status.paid.fg} />
+            <Text variant="small" tone="muted">
+              {remaining > 0
+                ? `${arrears > 0 ? `${late.length + (current > 0 ? 1 : 0)} mois · ` : ''}échéance le ${tenant.dueDay} du mois`
+                : summary.status === 'upcoming'
+                  ? `À payer le ${tenant.dueDay} · ${formatAmount(summary.rent)}`
+                  : 'Payé, rien à réclamer'}
             </Text>
-          </Fact>
+          </View>
+          <View style={{ flexDirection: 'row', gap: space.xs }}>
+            {canCollect ? (
+              <Button
+                label="Encaisser"
+                icon={Plus}
+                style={{ flex: 1 }}
+                onPress={() => router.push({ pathname: '/encaisser', params: { tenantId: tenant.id } })}
+              />
+            ) : (
+              <View style={{ flex: 1 }} />
+            )}
+            <IconButton
+              label={remaining > 0 && summary.status !== 'upcoming' ? 'Relancer sur WhatsApp' : 'WhatsApp'}
+              icon={MessageCircle}
+              onPress={() =>
+                openWhatsApp(tenant.phone, remaining > 0 && summary.status !== 'upcoming' ? reminder : `Bonjour ${tenant.firstName}, `)
+              }
+            />
+            <IconButton label="Appeler" icon={Phone} onPress={() => callPhone(tenant.phone)} />
+          </View>
         </Card>
 
-        <LeaseTerms tenant={tenant} unit={unit} canManage={canManage} />
+        <SegmentedTabs tabs={TABS} value={tab} onChange={setTab} />
 
-        {canManage ? <LeaseContractCard tenant={tenant} /> : null}
-        {canManage ? <InspectionCard tenant={tenant} /> : null}
+        {tab === 'resume' ? (
+          <>
+            <View style={{ gap: space.xs }}>
+              <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline' }}>
+                <Text variant="h3" accessibilityRole="header">
+                  12 derniers mois
+                </Text>
+                <Text variant="caption" tone="muted">
+                  {paidCount} payé{paidCount > 1 ? 's' : ''}
+                  {lateCount ? ` · ${lateCount} en retard` : ''}
+                </Text>
+              </View>
+              <View style={{ flexDirection: 'row', gap: 4 }}>
+                {twelve.map((d) => (
+                  <View
+                    key={d.period}
+                    accessible
+                    accessibilityLabel={`${formatPeriod(d.period)} : ${d.label}`}
+                    style={{ flex: 1, alignItems: 'center', gap: 4 }}>
+                    <View style={{ width: '100%', height: 24, borderRadius: 6, backgroundColor: d.bg, borderWidth: 2, borderColor: d.border }} />
+                    <Text variant="caption" tone="muted" style={{ fontSize: 10, textTransform: 'uppercase' }}>
+                      {formatPeriod(d.period).slice(0, 1)}
+                    </Text>
+                  </View>
+                ))}
+              </View>
+            </View>
 
-        <TenantSpace tenant={tenant} />
+            <Card style={{ paddingVertical: space.xxs }}>
+              <Fact label="Loyer mensuel" first>
+                <Amount value={summary.rent} />
+              </Fact>
+              <Fact label={`Payé en ${formatPeriod(period).split(' ')[0]}`}>
+                <Amount value={summary.paid} />
+              </Fact>
+              {arrears > 0 ? (
+                <Fact label={`Arriérés · ${late.length} mois`}>
+                  <Amount value={arrears} color={status.late.fg} />
+                </Fact>
+              ) : null}
+              <Fact label="Échéance">
+                <Text variant="bodyStrong">le {tenant.dueDay} du mois</Text>
+              </Fact>
+              <Fact label="Avance à l’entrée">
+                <Text variant="bodyStrong">{tenant.advanceMonthsLeft ? `${tenant.advanceMonthsLeft} mois` : 'Aucune'}</Text>
+              </Fact>
+              <Fact label="Caution">
+                <Text variant="bodyStrong" style={{ fontVariant: ['tabular-nums'] }}>
+                  {tenant.depositMonths ? `${tenant.depositMonths} mois · ${formatAmount(tenant.depositMonths * (tenant.rent ?? unit.rent))}` : 'Aucune'}
+                </Text>
+              </Fact>
+              {tenant.entryDate ? (
+                <Fact label="Entrée">
+                  <Text variant="bodyStrong">{formatDate(tenant.entryDate)}</Text>
+                </Fact>
+              ) : null}
+              <Fact label="Téléphone">
+                <Text variant="bodyStrong" style={{ fontVariant: ['tabular-nums'] }}>
+                  {formatPhone(tenant.phone)}
+                </Text>
+              </Fact>
+            </Card>
+          </>
+        ) : null}
 
-        {/* Le lien règle le mois en cours (montant calculé par le serveur) */}
-        <OnlinePayment leaseId={tenant.id} remaining={current} canSend={canSend} />
+        {tab === 'paiements' ? (
+          <>
+            {/* Le lien règle le mois en cours (montant calculé par le serveur) */}
+            <OnlinePayment leaseId={tenant.id} remaining={current} canSend={canSend} />
+            <KazaMessages leaseId={tenant.id} organizationId={organizationId} canRemind={remaining > 0 && canSend} />
+            <History items={historyOf(tenant.id)} />
+          </>
+        ) : null}
 
-        <KazaMessages leaseId={tenant.id} organizationId={organizationId} canRemind={remaining > 0 && canSend} />
+        {tab === 'bail' ? (
+          <>
+            <LeaseTerms tenant={tenant} unit={unit} canManage={canManage} />
+            {canManage ? (
+              <Button
+                label="Enregistrer le départ"
+                icon={LogOut}
+                variant="danger"
+                onPress={() => router.push({ pathname: '/locataire/[id]/depart', params: { id: tenant.id } })}
+              />
+            ) : null}
+          </>
+        ) : null}
 
-        <History items={historyOf(tenant.id)} />
-
-        {canManage ? (
-          <Button
-            label="Enregistrer le départ"
-            icon={LogOut}
-            variant="danger"
-            onPress={() => router.push({ pathname: '/locataire/[id]/depart', params: { id: tenant.id } })}
-          />
+        {tab === 'documents' ? (
+          <>
+            {canManage ? <LeaseContractCard tenant={tenant} /> : null}
+            {canManage ? <InspectionCard tenant={tenant} /> : null}
+            <TenantSpace tenant={tenant} />
+          </>
         ) : null}
       </ScrollView>
     </>
