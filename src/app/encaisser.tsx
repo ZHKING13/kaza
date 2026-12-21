@@ -1,6 +1,6 @@
 import { router, useLocalSearchParams } from 'expo-router';
-import { Check, FileText, Hand, MessageCircle } from 'lucide-react-native';
-import { useEffect, useMemo, useState } from 'react';
+import { Check, FileText, Hand, MessageCircle, Search } from 'lucide-react-native';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
@@ -20,6 +20,7 @@ import { listStatus, useLeaseMonths, useStore, useTenantSummaries } from '@/data
 import type { Payment, PaymentMethod } from '@/data/types';
 import type { RentStatus } from '@/theme';
 import { formatAmount, formatDate, formatNumber, formatPeriod } from '@/lib/format';
+import { useBottomInset } from '@/lib/insets';
 import { noWebOutline } from '@/lib/web';
 import { openWhatsApp } from '@/lib/whatsapp';
 import { fonts, radius, space, useTheme } from '@/theme';
@@ -81,6 +82,10 @@ export default function Encaisser() {
   const [done, setDone] = useState<{ amount: number; payments: Payment[] } | null>(null);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string>();
+  const [search, setSearch] = useState('');
+  const [custom, setCustom] = useState(false);
+  const amountRef = useRef<TextInput>(null);
+  const bottom = useBottomInset();
 
   const amount = Number(amountText.replace(/\D/g, '')) || 0;
 
@@ -111,6 +116,7 @@ export default function Encaisser() {
   const choose = (id: string) => {
     setTenantId(id);
     setStartPeriod(undefined);
+    setCustom(false);
     setAmountText('');
   };
   // Montant proposé : tout ce qui reste dû, sinon un mois de loyer (avance)
@@ -199,9 +205,21 @@ export default function Encaisser() {
     );
   }
 
+  const query = search.trim().toLowerCase();
+  const shown = query
+    ? candidates.filter((s) =>
+        `${s.tenant.firstName} ${s.tenant.lastName} ${s.unit.label} ${s.property.name}`.toLowerCase().includes(query),
+      )
+    : candidates;
+  const quick: { key: string; label: string; value?: number }[] = [];
+  if (selected && owed > 0) quick.push({ key: 'owed', label: `Tout le dû · ${formatNumber(owed)}`, value: owed });
+  if (selected && monthRent > 0 && monthRent !== owed) quick.push({ key: 'month', label: `1 mois · ${formatNumber(monthRent)}`, value: monthRent });
+  const isOther = custom || !quick.some((q) => q.value === amount);
+  const canSave = !!selected && amount > 0 && !saving && !tooMuch;
+
   return (
     <KeyboardAvoidingView style={{ flex: 1, backgroundColor: c.bg }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-      <ScrollView contentContainerStyle={{ padding: space.md, gap: space.lg, paddingBottom: space.xxl }} keyboardShouldPersistTaps="handled">
+      <ScrollView contentContainerStyle={{ padding: space.md, gap: space.lg, paddingBottom: space.xl }} keyboardShouldPersistTaps="handled">
         {declaration ? (
           <View style={{ flexDirection: 'row', gap: space.sm, backgroundColor: c.primarySoft, borderRadius: radius.md, padding: space.sm }}>
             <Hand size={20} color={c.primary} />
@@ -213,8 +231,9 @@ export default function Encaisser() {
             </Text>
           </View>
         ) : null}
+
         <View style={{ gap: space.xs }}>
-          <Label>Locataire</Label>
+          <Label>Qui paie ?</Label>
           {params.tenantId && selected ? (
             <Card style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm }}>
               <Avatar first={selected.tenant.firstName} last={selected.tenant.lastName} />
@@ -229,69 +248,148 @@ export default function Encaisser() {
               <StatusBadge status={selected.status} arrears={selected.arrears} />
             </Card>
           ) : (
-            <Card padded={false}>
-              {candidates.map((s, i) => {
-                const on = s.tenant.id === tenantId;
-                return (
-                  <Pressable
-                    key={s.tenant.id}
-                    accessibilityRole="radio"
-                    accessibilityState={{ checked: on }}
-                    onPress={() => choose(s.tenant.id)}
-                    style={{
-                      flexDirection: 'row',
-                      alignItems: 'center',
-                      gap: space.sm,
-                      minHeight: 56,
-                      paddingHorizontal: space.md,
-                      borderTopWidth: i === 0 ? 0 : 1,
-                      borderTopColor: c.border,
-                      backgroundColor: on ? c.primarySoft : 'transparent',
-                    }}>
-                    <View
+            <>
+              {candidates.length > 3 ? (
+                <View
+                  style={{
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    gap: space.xs,
+                    minHeight: 48,
+                    paddingHorizontal: space.sm,
+                    borderRadius: radius.md,
+                    borderWidth: 1,
+                    borderColor: c.border,
+                    backgroundColor: c.surface,
+                  }}>
+                  <Search size={18} color={c.textMuted} />
+                  <TextInput
+                    value={search}
+                    onChangeText={setSearch}
+                    placeholder="Nom, logement…"
+                    placeholderTextColor={c.textDisabled}
+                    accessibilityLabel="Rechercher un locataire"
+                    style={[{ flex: 1, fontFamily: fonts.regular, fontSize: 16, color: c.text, paddingVertical: 10 }, noWebOutline]}
+                  />
+                </View>
+              ) : null}
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                keyboardShouldPersistTaps="handled"
+                style={{ marginHorizontal: -space.md }}
+                contentContainerStyle={{ gap: space.xs, paddingVertical: 2, paddingHorizontal: space.md }}>
+                {shown.map((s) => {
+                  const on = s.tenant.id === tenantId;
+                  const due = owedBy.get(s.tenant.id) ?? 0;
+                  const st = status[listStatus(s)];
+                  return (
+                    <Pressable
+                      key={s.tenant.id}
+                      accessibilityRole="radio"
+                      accessibilityState={{ checked: on }}
+                      accessibilityLabel={`${s.tenant.firstName} ${s.tenant.lastName}, ${due ? `doit ${formatAmount(due)}` : 'à jour'}`}
+                      onPress={() => choose(s.tenant.id)}
                       style={{
-                        width: 22,
-                        height: 22,
-                        borderRadius: 11,
-                        borderWidth: 2,
-                        borderColor: on ? c.primary : c.textDisabled,
-                        alignItems: 'center',
-                        justifyContent: 'center',
+                        width: 148,
+                        padding: space.sm,
+                        gap: 6,
+                        borderRadius: radius.md,
+                        borderWidth: on ? 2 : 1,
+                        borderColor: on ? c.primary : c.border,
+                        backgroundColor: c.surface,
                       }}>
-                      {on ? <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: c.primary }} /> : null}
-                    </View>
-                    <View style={{ flex: 1 }}>
+                      <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+                        <Avatar first={s.tenant.firstName} last={s.tenant.lastName} size={36} />
+                        <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: st.fg }} />
+                      </View>
                       <Text variant="bodyStrong" numberOfLines={1}>
                         {s.tenant.firstName} {s.tenant.lastName}
                       </Text>
                       <Text variant="small" tone="muted" numberOfLines={1}>
-                        {s.unit.label} · {owedBy.get(s.tenant.id) ? `dû ${formatNumber(owedBy.get(s.tenant.id)!)}` : 'à jour'}
+                        {s.unit.label}
                       </Text>
-                    </View>
-                    <StatusBadge status={s.status} arrears={s.arrears} />
-                  </Pressable>
-                );
-              })}
-            </Card>
+                      <Text variant="small" color={due ? st.fg : status.paid.fg} numberOfLines={1} style={{ fontVariant: ['tabular-nums'] }}>
+                        {due ? `Doit ${formatNumber(due)}` : 'À jour'}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+                {shown.length === 0 ? (
+                  <Text tone="muted" style={{ paddingVertical: space.md }}>
+                    Aucun locataire ne correspond.
+                  </Text>
+                ) : null}
+              </ScrollView>
+            </>
           )}
         </View>
 
         <View style={{ gap: space.xs }}>
           <Label>Montant reçu</Label>
+          {quick.length > 0 ? (
+            <View accessibilityRole="radiogroup" style={{ flexDirection: 'row', gap: space.xs }}>
+              {[...quick, { key: 'other', label: 'Autre', value: undefined }].map((q) => {
+                const on = q.value === undefined ? isOther : !custom && amount === q.value;
+                const [title, figure] = q.label.split(' · ');
+                return (
+                  <Pressable
+                    key={q.key}
+                    accessibilityRole="radio"
+                    accessibilityState={{ checked: on }}
+                    accessibilityLabel={q.label}
+                    onPress={() => {
+                      if (q.value === undefined) {
+                        setCustom(true);
+                        setAmountText('');
+                        amountRef.current?.focus();
+                      } else {
+                        setCustom(false);
+                        setAmountText(String(q.value));
+                      }
+                    }}
+                    style={{
+                      flex: 1,
+                      minHeight: 56,
+                      paddingHorizontal: space.xs,
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      borderRadius: radius.md,
+                      borderWidth: on ? 2 : 1,
+                      borderColor: on ? c.primary : c.border,
+                      backgroundColor: on ? c.primarySoft : c.surface,
+                    }}>
+                    <Text variant="label" color={on ? c.primary : c.text} numberOfLines={1}>
+                      {title}
+                    </Text>
+                    {figure ? (
+                      <Text variant="small" tone="muted" numberOfLines={1} style={{ fontVariant: ['tabular-nums'] }}>
+                        {figure}
+                      </Text>
+                    ) : null}
+                  </Pressable>
+                );
+              })}
+            </View>
+          ) : null}
           <View
             style={{
               flexDirection: 'row',
               alignItems: 'center',
               backgroundColor: c.surface,
               borderWidth: 1,
-              borderColor: c.border,
+              borderColor: isOther ? c.primary : c.border,
               borderRadius: radius.md,
               paddingHorizontal: space.md,
               minHeight: 64,
             }}>
             <TextInput
+              ref={amountRef}
               value={amount ? formatNumber(amount) : ''}
-              onChangeText={setAmountText}
+              onChangeText={(t) => {
+                setCustom(true);
+                setAmountText(t);
+              }}
               keyboardType="number-pad"
               placeholder="0"
               placeholderTextColor={c.textDisabled}
@@ -302,23 +400,51 @@ export default function Encaisser() {
               FCFA
             </Text>
           </View>
-          {selected ? (
-            <View style={{ flexDirection: 'row', gap: space.xs, flexWrap: 'wrap' }}>
-              {owed > 0 ? (
-                <Chip label={`Tout le dû · ${formatNumber(owed)}`} selected={amount === owed} onPress={() => setAmountText(String(owed))} />
-              ) : null}
-              {monthRent > 0 && monthRent !== owed ? (
-                <Chip label={`1 mois · ${formatNumber(monthRent)}`} selected={amount === monthRent} onPress={() => setAmountText(String(monthRent))} />
-              ) : null}
-              {monthRent > 0 ? (
-                <Chip
-                  label={`${owed > 0 ? 'Dû + 1 mois' : '2 mois'} · ${formatNumber(owed + monthRent * (owed > 0 ? 1 : 2))}`}
-                  selected={amount === owed + monthRent * (owed > 0 ? 1 : 2)}
-                  onPress={() => setAmountText(String(owed + monthRent * (owed > 0 ? 1 : 2)))}
-                />
-              ) : null}
-            </View>
+          {selected && amount > 0 && amount < owed && !tooMuch ? (
+            <Text variant="small" color={status.partial.fg}>
+              Paiement partiel : il restera {formatAmount(owed - amount)} à payer.
+            </Text>
           ) : null}
+          {tooMuch && preview ? (
+            <Text variant="small" color={status.late.fg}>
+              Ce montant dépasse ce qui reste dû : {formatAmount(amount - preview.left)} au plus, jusqu’à {formatPeriod(preview.lastPeriod)}.
+            </Text>
+          ) : null}
+        </View>
+
+        <View style={{ gap: space.xs }}>
+          <Label>Moyen de paiement</Label>
+          <View accessibilityRole="radiogroup" style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.xs }}>
+            {methodOrder.map((m) => {
+              const on = m === method;
+              return (
+                <Pressable
+                  key={m}
+                  accessibilityRole="radio"
+                  accessibilityState={{ checked: on }}
+                  accessibilityLabel={methods[m].label}
+                  onPress={() => setMethod(m)}
+                  style={{
+                    flexBasis: '31%',
+                    flexGrow: 1,
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: 6,
+                    minHeight: 64,
+                    paddingHorizontal: space.xs,
+                    borderRadius: radius.md,
+                    borderWidth: on ? 2 : 1,
+                    borderColor: on ? c.primary : c.border,
+                    backgroundColor: on ? c.primarySoft : c.surface,
+                  }}>
+                  <MethodDot method={m} size={14} />
+                  <Text variant="label" color={on ? c.primary : c.text} numberOfLines={1}>
+                    {methods[m].short}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
         </View>
 
         {selected && monthChoices.length > 1 ? (
@@ -364,61 +490,38 @@ export default function Encaisser() {
             <View style={{ height: space.xs }} />
           </Card>
         ) : null}
-        {tooMuch && preview ? (
-          <Text variant="small" color={status.late.fg}>
-            Ce montant dépasse ce qui reste dû : {formatAmount(amount - preview.left)} au plus, jusqu’à {formatPeriod(preview.lastPeriod)}.
-          </Text>
-        ) : null}
+        <Text variant="caption" tone="muted">
+          Reçu le {formatDate(today.toISOString())}
+        </Text>
+      </ScrollView>
 
-        <View style={{ gap: space.xs }}>
-          <Label>Mode de paiement</Label>
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.xs }}>
-            {methodOrder.map((m) => {
-              const on = m === method;
-              return (
-                <Pressable
-                  key={m}
-                  accessibilityRole="radio"
-                  accessibilityState={{ checked: on }}
-                  onPress={() => setMethod(m)}
-                  style={{
-                    flexDirection: 'row',
-                    alignItems: 'center',
-                    gap: 8,
-                    minHeight: 48,
-                    paddingHorizontal: space.md,
-                    borderRadius: radius.md,
-                    borderWidth: on ? 2 : 1,
-                    borderColor: on ? c.primary : c.border,
-                    backgroundColor: on ? c.primarySoft : c.surface,
-                  }}>
-                  <MethodDot method={m} size={12} />
-                  <Text variant="bodyStrong" color={on ? c.primary : c.text}>
-                    {methods[m].label}
-                  </Text>
-                </Pressable>
-              );
-            })}
-          </View>
-          <Text variant="caption" tone="muted">
-            Reçu le {formatDate(today.toISOString())}
-          </Text>
-        </View>
-
+      <View
+        style={{
+          paddingHorizontal: space.md,
+          paddingTop: space.sm,
+          paddingBottom: space.sm + bottom,
+          gap: space.xs,
+          borderTopWidth: 1,
+          borderTopColor: c.border,
+          backgroundColor: c.surface,
+        }}>
+        <FormError message={saveError} />
         <Button
-          label={saving ? 'Enregistrement…' : amount > 0 ? `Enregistrer ${formatAmount(amount)}` : 'Saisissez un montant'}
+          label={
+            saving
+              ? 'Enregistrement…'
+              : !selected
+                ? 'Choisissez un locataire'
+                : amount > 0
+                  ? `Enregistrer ${formatAmount(amount)} · ${methods[method].short}`
+                  : 'Saisissez un montant'
+          }
           icon={Check}
           haptic
-          disabled={!selected || amount <= 0 || saving || tooMuch}
+          disabled={!canSave}
           onPress={save}
         />
-        <FormError message={saveError} />
-        {selected && amount > 0 && amount < owed && !tooMuch ? (
-          <Text variant="small" color={status.partial.fg} style={{ textAlign: 'center' }}>
-            Paiement partiel : il restera {formatAmount(owed - amount)} à payer.
-          </Text>
-        ) : null}
-      </ScrollView>
+      </View>
     </KeyboardAvoidingView>
   );
 }
