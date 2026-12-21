@@ -17,7 +17,7 @@ const AHEAD = 12;
  * « ‹ octobre 2026 › » : change le mois affiché sur l'Accueil, les Locataires et la fiche du bien.
  * Du premier mois d'un bail jusqu'à 12 mois après le mois en cours ; « Revenir à … » ramène au mois en cours.
  */
-export function MonthSwitcher() {
+export function MonthSwitcher({ compact = false }: { compact?: boolean } = {}) {
   const { c } = useTheme();
   const { tenants, payments } = useStore();
   const { period, current, setPeriod } = useViewPeriod();
@@ -31,7 +31,7 @@ export function MonthSwitcher() {
   const canBack = period > first;
   const canNext = period < last;
 
-  const arrow = (label: string, enabled: boolean, onPress: () => void, Icon: typeof ChevronLeft) => (
+  const arrow = (label: string, enabled: boolean, onPress: () => void, Icon: typeof ChevronLeft, size = 44) => (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={label}
@@ -40,17 +40,47 @@ export function MonthSwitcher() {
       onPress={onPress}
       hitSlop={4}
       style={({ pressed }) => ({
-        width: 44,
-        height: 44,
+        width: size,
+        height: size,
         borderRadius: radius.full,
         alignItems: 'center',
         justifyContent: 'center',
         backgroundColor: pressed ? c.surfaceAlt : 'transparent',
         opacity: enabled ? 1 : 0.3,
       })}>
-      <Icon size={22} color={c.text} />
+      <Icon size={size < 44 ? 18 : 22} color={c.text} />
     </Pressable>
   );
+
+  // En-tête de l'accueil : « ‹ déc. 2026 › » en pastille ; toucher le mois ramène au mois en cours
+  if (compact) {
+    const [name, year] = formatPeriod(period).split(' ');
+    const short = name.length > 5 ? `${name.slice(0, name.startsWith('juil') ? 4 : 3)}.` : name;
+    return (
+      <View
+        style={{
+          flexDirection: 'row',
+          alignItems: 'center',
+          height: 44,
+          borderRadius: radius.full,
+          borderWidth: 1,
+          borderColor: period !== current ? c.primary : c.border,
+          backgroundColor: c.surface,
+        }}>
+        {arrow('Mois précédent', canBack, () => setPeriod(addMonthsToPeriod(period, -1)), ChevronLeft, 36)}
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={period !== current ? `${formatPeriod(period)}. Revenir à ${formatPeriod(current)}` : formatPeriod(period)}
+          disabled={period === current}
+          onPress={() => setPeriod(current)}>
+          <Text variant="small" style={{ fontFamily: fonts.semibold, textTransform: 'capitalize', color: period !== current ? c.primary : c.text }}>
+            {short} {year}
+          </Text>
+        </Pressable>
+        {arrow('Mois suivant', canNext, () => setPeriod(addMonthsToPeriod(period, 1)), ChevronRight, 36)}
+      </View>
+    );
+  }
 
   return (
     <View style={{ gap: 2 }}>

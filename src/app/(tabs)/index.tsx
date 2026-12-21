@@ -1,13 +1,11 @@
-import { Bell, CalendarClock, ChevronRight, CircleAlert, DoorOpen, Hand, Receipt, Send } from 'lucide-react-native';
+import { Bell, ChevronRight, Receipt } from 'lucide-react-native';
 import { router, useFocusEffect } from 'expo-router';
 import { useCallback } from 'react';
 import { Pressable, View } from 'react-native';
 
 import { Amount } from '@/components/Amount';
-import { Button } from '@/components/Button';
 import { Card } from '@/components/Card';
-import { KazaMark } from '@/components/KazaMark';
-import { LeaseAlerts } from '@/components/LeaseAlerts';
+import { TodoList } from '@/components/TodoList';
 import { MonthSwitcher } from '@/components/MonthSwitcher';
 import { OfferBanner } from '@/components/OfferBanner';
 import { PushPrompt } from '@/components/PushPrompt';
@@ -19,7 +17,7 @@ import { StartChecklist } from '@/components/StartChecklist';
 import { createAccountFromDemo, demoSignupLabel } from '@/lib/demo';
 import { SyncBanner } from '@/components/SyncBanner';
 import { Text } from '@/components/Text';
-import { useMonthTotals, usePermissions, useReport, useStore, useTenantSummaries } from '@/data/store';
+import { useMonthTotals, useReport, useStore, useTenantSummaries } from '@/data/store';
 import { useViewPeriod } from '@/data/viewPeriod';
 import { formatAmount, formatNumber, formatPeriod } from '@/lib/format';
 import { syncUnread, useUnreadNotifications } from '@/lib/notifications';
@@ -30,16 +28,19 @@ function greeting(d: Date) {
 }
 
 export default function Accueil() {
-  const { c, status } = useTheme();
-  const { payments, today, period, profile, mode, remote, signOut, invitations, organizations, organizationId, declarations } = useStore();
+  const { c, status, scheme } = useTheme();
+  // Carte du mois : aplat vert d'eau le jour ; la nuit, fond sombre et chiffres en vert d'eau (moins éblouissant)
+  const hero =
+    scheme === 'dark'
+      ? { bg: c.surface, pressed: c.surfaceAlt, border: c.primarySoft, text: c.text, muted: c.textMuted, amount: c.primary, track: c.surfaceAlt, fill: c.primary }
+      : { bg: c.primary, pressed: c.primaryPressed, border: c.primary, text: c.onPrimary, muted: c.onPrimary, amount: c.onPrimary, track: 'rgba(255,255,255,0.25)', fill: c.onPrimary };
+  const { payments, today, period, profile, mode, remote, signOut, organizations, organizationId } = useStore();
   const unread = useUnreadNotifications();
   useFocusEffect(
     useCallback(() => {
       syncUnread(mode, remote);
     }, [mode, remote]),
   );
-  const { can } = usePermissions();
-  const canCollect = can('messages.send');
   const current = organizations.length > 1 ? organizations.find((o) => o.id === organizationId) : undefined;
   const { period: shown } = useViewPeriod();
   const summaries = useTenantSummaries();
@@ -59,6 +60,7 @@ export default function Accueil() {
         title={profile.firstName}
         right={
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.xs }}>
+            {summaries.length || monthSummaries.length ? <MonthSwitcher compact /> : null}
             <Pressable
               accessibilityRole="button"
               accessibilityLabel={unread ? `Notifications, ${unread} non lue${unread > 1 ? 's' : ''}` : 'Notifications'}
@@ -106,59 +108,41 @@ export default function Accueil() {
         <SyncBanner />
         <OfferBanner />
         <PushPrompt />
-        {/* Résumé du mois : la réponse à « où en sont mes loyers ? » */}
-        {summaries.length || monthSummaries.length ? <MonthSwitcher /> : null}
+        {/* Résumé du mois : la réponse à « où en sont mes loyers ? » ; il ouvre les paiements du mois */}
         {monthSummaries.length ? (
           <>
-            <View style={{ backgroundColor: c.primary, borderRadius: radius.lg, padding: space.md, gap: space.sm }}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityHint="Ouvre les paiements du mois"
+              onPress={() => router.push('/paiements')}
+              style={({ pressed }) => ({ backgroundColor: pressed ? hero.pressed : hero.bg, borderWidth: 1, borderColor: hero.border, borderRadius: radius.lg, padding: space.md, gap: space.sm })}>
               <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-                <Text variant="small" color={c.onPrimary} style={{ opacity: 0.9 }}>
+                <Text variant="small" color={hero.muted} style={{ opacity: 0.9 }}>
                   {ahead ? 'Payé d’avance pour' : 'Encaissé en'} {formatPeriod(shown).split(' ')[0]}
                 </Text>
-                <KazaMark size={22} color={c.onPrimary} />
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 2 }}>
+                  <Text variant="caption" color={hero.amount} style={{ fontFamily: fonts.semibold }}>
+                    Paiements
+                  </Text>
+                  <ChevronRight size={16} color={hero.amount} />
+                </View>
               </View>
-              <Amount value={totals.collected} variant="amountXL" color={c.onPrimary} />
+              <Amount value={totals.collected} variant="amountXL" color={hero.amount} />
               <View
                 accessibilityLabel={`${pct} % des loyers encaissés`}
-                style={{ height: 8, borderRadius: radius.full, backgroundColor: 'rgba(255,255,255,0.25)', overflow: 'hidden' }}>
-                <View style={{ width: `${pct}%`, height: '100%', backgroundColor: c.onPrimary, borderRadius: radius.full }} />
+                style={{ height: 8, borderRadius: radius.full, backgroundColor: hero.track, overflow: 'hidden' }}>
+                <View style={{ width: `${pct}%`, height: '100%', backgroundColor: hero.fill, borderRadius: radius.full }} />
               </View>
               <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
-                <Text variant="caption" color={c.onPrimary}>
+                <Text variant="caption" color={hero.muted}>
                   {pct} % de {formatNumber(totals.expected)}
                 </Text>
-                <Text variant="caption" color={c.onPrimary}>
+                <Text variant="caption" color={hero.muted}>
                   {totals.paidCount} / {totals.tenantCount} locataire{totals.tenantCount > 1 ? 's' : ''} {ahead ? 'd’avance' : 'à jour'}
                 </Text>
               </View>
-            </View>
+            </Pressable>
 
-            <View style={{ flexDirection: 'row', gap: space.sm }}>
-              <Card style={{ flex: 1, gap: 4 }}>
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                  {ahead ? <CalendarClock size={16} color={c.textMuted} /> : <CircleAlert size={16} color={status.late.fg} />}
-                  <Text variant="small" tone="muted">
-                    {ahead ? 'À recevoir' : 'Impayés'}
-                  </Text>
-                </View>
-                <Amount
-                  value={totals.outstanding}
-                  currency={false}
-                  variant="h2"
-                  color={ahead ? c.text : status.late.fg}
-                  style={{ fontVariant: ['tabular-nums'] }}
-                />
-              </Card>
-              <Card style={{ flex: 1, gap: 4 }}>
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                  <DoorOpen size={16} color={c.textMuted} />
-                  <Text variant="small" tone="muted">
-                    Unités vacantes
-                  </Text>
-                </View>
-                <Text variant="h2">{totals.vacantCount}</Text>
-              </Card>
-            </View>
             {monthReport.totals.expenses > 0 ? (
               <Pressable
                 accessibilityRole="button"
@@ -186,84 +170,19 @@ export default function Accueil() {
           </>
         ) : null}
 
-        {declarations.length > 0 ? (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityHint="Ouvre les paiements signalés par les locataires"
-            onPress={() => router.push('/declarations')}
-            style={({ pressed }) => ({
-              flexDirection: 'row',
-              alignItems: 'center',
-              gap: space.sm,
-              backgroundColor: pressed ? c.surfaceAlt : c.primarySoft,
-              borderRadius: radius.md,
-              padding: space.md,
-            })}>
-            <Hand size={22} color={c.primary} />
-            <View style={{ flex: 1, gap: 2 }}>
-              <Text variant="bodyStrong" tone="primary">
-                {declarations.length === 1
-                  ? '1 paiement signalé à confirmer'
-                  : `${declarations.length} paiements signalés à confirmer`}
-              </Text>
-              <Text variant="small" tone="muted">
-                {formatAmount(declarations.reduce((sum, d) => sum + d.amount, 0))} payés directement par vos locataires
-              </Text>
-            </View>
-            <ChevronRight size={20} color={c.primary} />
-          </Pressable>
+        {monthSummaries.length ? (
+          <TodoList
+            late={ahead ? null : { count: totals.lateCount, amount: totals.outstanding + totals.arrears, arrears: totals.arrears }}
+            vacant={totals.vacantCount}
+            past={past}
+          />
         ) : null}
-
-        {totals.lateCount > 0 && !ahead ? (
-          <View
-            style={{
-              flexDirection: 'row',
-              alignItems: 'center',
-              gap: space.sm,
-              backgroundColor: status.late.bg,
-              borderRadius: radius.md,
-              padding: space.sm,
-              paddingLeft: space.md,
-            }}>
-            <View style={{ flex: 1 }}>
-              <Text variant="bodyStrong" color={status.late.fg}>
-                {totals.lateCount} locataire{totals.lateCount > 1 ? 's' : ''} en retard
-                {past ? ` en ${formatPeriod(shown)}` : ''}
-              </Text>
-              <Text variant="small" color={status.late.fg}>
-                {formatAmount(totals.outstanding + totals.arrears)} à recevoir
-                {totals.arrears > 0 ? `, dont ${formatAmount(totals.arrears)} d’arriérés` : ''}
-              </Text>
-            </View>
-            {canCollect && !past ? (
-              <Button label="Relancer" icon={Send} variant="danger" compact onPress={() => router.push('/locataires')} />
-            ) : null}
-          </View>
-        ) : null}
-
-        {invitations.length > 0 ? (
-          <Pressable
-            accessibilityRole="button"
-            onPress={() => router.push('/invitations')}
-            style={{ backgroundColor: c.primarySoft, borderRadius: radius.md, padding: space.md, gap: 2 }}>
-            <Text variant="bodyStrong" tone="primary">
-              {invitations.length === 1
-                ? `${invitations[0].organization.name} vous invite à rejoindre son espace`
-                : `${invitations.length} espaces vous invitent à les rejoindre`}
-            </Text>
-            <Text variant="small" tone="muted">
-              Voir l’invitation
-            </Text>
-          </Pressable>
-        ) : null}
-
-        <LeaseAlerts />
 
         <StartChecklist />
 
         {recent.length ? (
           <>
-            <SectionHeader title="Paiements récents" actionLabel="Voir tout" href="/paiements" />
+            <SectionHeader title="Derniers encaissements" actionLabel="Voir tout" href="/paiements" />
             <Card padded={false}>
               {recent.map((p, i) => (
                 <PaymentRow key={p.id} payment={p} summaries={summaries} first={i === 0} />
