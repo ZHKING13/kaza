@@ -1,10 +1,10 @@
+import { router } from 'expo-router';
 import { Wallet } from 'lucide-react-native';
 import { View } from 'react-native';
 
 import { Amount } from '@/components/Amount';
 import { Card } from '@/components/Card';
 import { EmptyState } from '@/components/EmptyState';
-import { Fab } from '@/components/Fab';
 import { MonthSwitcher } from '@/components/MonthSwitcher';
 import { Screen } from '@/components/Screen';
 import { PaymentRow } from '@/components/PaymentRow';
@@ -27,7 +27,7 @@ export default function Paiements() {
 
   return (
     <View style={{ flex: 1, backgroundColor: c.bg }}>
-      <Screen title="Paiements" bottomInset={96}>
+      <Screen title="Paiements" onBack={() => router.navigate('/')}>
         <MonthSwitcher />
         <View style={{ gap: 2 }}>
           <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline', gap: space.sm }}>
@@ -53,7 +53,6 @@ export default function Paiements() {
           <EmptyState icon={Wallet} title="Aucun paiement" body={`Aucun loyer encaissé pour ${month}.`} />
         )}
       </Screen>
-      <Fab />
     </View>
   );
 }

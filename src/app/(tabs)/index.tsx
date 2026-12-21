@@ -6,7 +6,6 @@ import { Pressable, View } from 'react-native';
 import { Amount } from '@/components/Amount';
 import { Button } from '@/components/Button';
 import { Card } from '@/components/Card';
-import { Fab } from '@/components/Fab';
 import { KazaMark } from '@/components/KazaMark';
 import { LeaseAlerts } from '@/components/LeaseAlerts';
 import { MonthSwitcher } from '@/components/MonthSwitcher';
@@ -58,7 +57,6 @@ export default function Accueil() {
       <Screen
         subtitle={current ? `${current.name} · ${greeting(today).toLowerCase()},` : greeting(today) + ','}
         title={profile.firstName}
-        bottomInset={96}
         right={
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.xs }}>
             <Pressable
@@ -274,7 +272,6 @@ export default function Accueil() {
           </>
         ) : null}
       </Screen>
-      {summaries.length ? <Fab /> : null}
     </View>
   );
 }

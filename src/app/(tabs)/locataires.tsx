@@ -6,7 +6,6 @@ import { Pressable, ScrollView, TextInput, View } from 'react-native';
 import { Card } from '@/components/Card';
 import { Chip } from '@/components/Chip';
 import { EmptyState } from '@/components/EmptyState';
-import { Fab } from '@/components/Fab';
 import { MonthSwitcher } from '@/components/MonthSwitcher';
 import { Screen } from '@/components/Screen';
 import { Text } from '@/components/Text';
@@ -60,7 +59,6 @@ export default function Locataires() {
     <View style={{ flex: 1, backgroundColor: c.bg }}>
       <Screen
         title="Locataires"
-        bottomInset={96}
         right={
           !canManage ? undefined : (
           <Pressable
@@ -152,7 +150,6 @@ export default function Locataires() {
           </Card>
         )}
       </Screen>
-      <Fab />
     </View>
   );
 }
