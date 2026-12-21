@@ -1,7 +1,7 @@
 import { Contact } from 'expo-contacts';
 import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { BookUser, Check, DoorOpen, MessageCircle, UserRound, X } from 'lucide-react-native';
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, View } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -28,6 +28,7 @@ import { openWhatsApp } from '@/lib/whatsapp';
 import { fonts, radius, space, useTheme } from '@/theme';
 
 const DUE_DAYS = [1, 5, 10, 15, 25];
+const STEPS = ['Logement', 'Locataire', 'Loyer'] as const;
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
@@ -79,6 +80,11 @@ export default function NouveauLocataire() {
         : undefined,
   );
   const [choosingUnit, setChoosingUnit] = useState(!unitId);
+  /** 1 Logement · 2 Locataire · 3 Loyer et entrée ; on saute le logement s'il est déjà choisi */
+  const [step, setStep] = useState(unitId ? 2 : 1);
+  /** Plus haute étape où l'on a appuyé sur Continuer : ses erreurs s'affichent */
+  const [tried, setTried] = useState(0);
+  const scrollRef = useRef<ScrollView>(null);
   const unit = units.find((u) => u.id === unitId);
   const property = properties.find((p) => p.id === unit?.propertyId);
 
@@ -111,10 +117,15 @@ export default function NouveauLocataire() {
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string>();
 
+  const goTo = (n: number) => {
+    setStep(n);
+    scrollRef.current?.scrollTo({ y: 0, animated: false });
+  };
   const chooseUnit = (id: string) => {
     setUnitId(id);
     setRent(units.find((u) => u.id === id)?.rent ?? 0);
     setChoosingUnit(false);
+    goTo(2);
   };
 
   const importContact = async () => {
@@ -151,7 +162,18 @@ export default function NouveauLocataire() {
     rent: rent <= 0 ? 'Indiquez le loyer mensuel.' : undefined,
   };
   const valid = Object.values(errors).every((e) => !e);
-  const show = (e?: string) => (submitted ? e : undefined);
+  const stepErrors = [[errors.unit], [errors.firstName, errors.lastName, errors.phone], [errors.rent]];
+  const stepValid = (n: number) => stepErrors[n - 1].every((e) => !e);
+  /** Les erreurs d'une étape s'affichent une fois qu'on a voulu la quitter */
+  const fieldStep = { unit: 1, firstName: 2, lastName: 2, phone: 2, rent: 3 } as const;
+  const show = (e?: string, key?: keyof typeof fieldStep) =>
+    submitted || (key && tried >= fieldStep[key]) ? e : undefined;
+  const next = () => {
+    setTried((t) => Math.max(t, step));
+    if (!stepValid(step)) return;
+    if (step < 3) goTo(step + 1);
+    else void save();
+  };
 
   const save = async () => {
     setSubmitted(true);
@@ -251,9 +273,62 @@ export default function NouveauLocataire() {
         }}
       />
       <ScrollView
-        contentContainerStyle={{ padding: space.md, gap: space.xl, paddingBottom: 120 }}
+        ref={scrollRef}
+        contentContainerStyle={{ padding: space.md, gap: space.lg, paddingBottom: 120 }}
         keyboardShouldPersistTaps="handled">
-        <Section title="Unité louée">
+        <View accessible accessibilityLabel={`Étape ${step} sur 3 : ${STEPS[step - 1]}`} style={{ flexDirection: 'row', gap: 6 }}>
+          {STEPS.map((label, i) => (
+            <Pressable
+              key={label}
+              accessibilityRole="button"
+              disabled={i + 1 >= step}
+              onPress={() => goTo(i + 1)}
+              style={{ flex: 1, gap: 6 }}>
+              <View style={{ height: 4, borderRadius: radius.full, backgroundColor: i < step ? c.primary : c.border }} />
+              <Text variant="caption" color={i < step ? c.primary : c.textMuted} style={{ fontFamily: fonts.semibold }}>
+                {label}
+              </Text>
+            </Pressable>
+          ))}
+        </View>
+
+        {step > 1 && unit && property ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`${unit.label}, ${property.name}. Changer de logement`}
+            onPress={() => {
+              setChoosingUnit(true);
+              goTo(1);
+            }}
+            style={({ pressed }) => ({
+              flexDirection: 'row',
+              alignItems: 'center',
+              gap: space.sm,
+              padding: space.sm,
+              borderRadius: radius.md,
+              borderWidth: 1,
+              borderColor: c.border,
+              backgroundColor: pressed ? c.surfaceAlt : c.surface,
+            })}>
+            <View style={{ width: 36, height: 36, borderRadius: radius.sm, backgroundColor: c.primarySoft, alignItems: 'center', justifyContent: 'center' }}>
+              <DoorOpen size={18} color={c.primary} />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text variant="bodyStrong" numberOfLines={1}>
+                {unit.label} · {property.name}
+              </Text>
+              <Text variant="caption" tone="muted">
+                {formatNumber(unit.rent)} FCFA / mois
+              </Text>
+            </View>
+            <Text variant="label" tone="primary">
+              Changer
+            </Text>
+          </Pressable>
+        ) : null}
+
+        {step === 1 ? (
+        <Section title="Quel logement ?">
           {!choosingUnit && unit && property ? (
             <Card style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm }}>
               <View
@@ -335,16 +410,18 @@ export default function NouveauLocataire() {
                 ))}
             </Card>
           )}
-          {show(errors.unit) ? (
+          {show(errors.unit, 'unit') ? (
             <Text variant="small" color={status.late.fg}>
               {errors.unit}
             </Text>
           ) : null}
         </Section>
+        ) : null}
 
-        <Section title="Locataire">
+        {step === 2 ? (
+        <Section title="Qui emménage ?">
           {Platform.OS !== 'web' ? (
-            <Button label="Importer depuis mes contacts" icon={BookUser} variant="secondary" onPress={importContact} />
+            <Button label="Choisir dans mes contacts" icon={BookUser} variant="secondary" onPress={importContact} />
           ) : null}
           {contactError ? (
             <Text variant="small" color={status.late.fg}>
@@ -358,7 +435,7 @@ export default function NouveauLocataire() {
             onChangeText={setFirstName}
             placeholder="Ex. Awa"
             autoCapitalize="words"
-            error={show(errors.firstName)}
+            error={show(errors.firstName, 'firstName')}
           />
           <TextField
             label="Nom"
@@ -366,21 +443,24 @@ export default function NouveauLocataire() {
             onChangeText={setLastName}
             placeholder="Ex. Koné"
             autoCapitalize="words"
-            error={show(errors.lastName)}
+            error={show(errors.lastName, 'lastName')}
           />
           <PhoneField
-            label="Téléphone (WhatsApp de préférence)"
+            label="WhatsApp"
             country={country}
             national={national}
             onChange={(ct, n) => {
               setCountry(ct);
               setNational(n);
             }}
-            error={show(errors.phone)}
+            error={show(errors.phone, 'phone')}
           />
         </Section>
+        ) : null}
 
-        <Section title="Loyer">
+        {step === 3 ? (
+        <>
+        <Section title="Loyer et contrat">
           <TextField
             label="Loyer mensuel"
             value={rent ? formatNumber(rent) : ''}
@@ -388,7 +468,7 @@ export default function NouveauLocataire() {
             keyboardType="number-pad"
             placeholder="0"
             suffix="FCFA"
-            error={show(errors.rent)}
+            error={show(errors.rent, 'rent')}
             helper={
               unit && rent > 0 && rent !== unit.rent
                 ? `Le loyer de ${unit.label} passera de ${formatAmount(unit.rent)} à ${formatAmount(rent)}.`
@@ -500,6 +580,8 @@ export default function NouveauLocataire() {
             </Text>
           </View>
         </Section>
+        </>
+        ) : null}
       </ScrollView>
 
       <View
@@ -516,19 +598,28 @@ export default function NouveauLocataire() {
           borderTopColor: c.border,
           gap: 6,
         }}>
-        {submitted && !valid ? (
+        {tried >= step && !stepValid(step) ? (
           <Text variant="small" color={status.late.fg} style={{ textAlign: 'center' }}>
             Complétez les champs signalés en rouge.
           </Text>
         ) : null}
         <FormError message={saveError} />
-        <Button
-          label={saving ? 'Enregistrement…' : 'Ajouter le locataire'}
-          icon={Check}
-          haptic
-          onPress={save}
-          disabled={(vacant.length === 0 && !unit) || saving}
-        />
+        <View style={{ flexDirection: 'row', gap: space.xs }}>
+          {step > 1 ? (
+            <View style={{ width: 110 }}>
+              <Button label="Retour" variant="secondary" onPress={() => goTo(step - 1)} />
+            </View>
+          ) : null}
+          <View style={{ flex: 1 }}>
+            <Button
+              label={saving ? 'Enregistrement…' : step < 3 ? `Continuer · ${STEPS[step]}` : 'Ajouter le locataire'}
+              icon={step < 3 ? undefined : Check}
+              haptic={step === 3}
+              onPress={next}
+              disabled={(vacant.length === 0 && !unit) || saving}
+            />
+          </View>
+        </View>
       </View>
     </KeyboardAvoidingView>
   );

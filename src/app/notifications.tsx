@@ -5,6 +5,7 @@ import { Pressable, RefreshControl, ScrollView, View } from 'react-native';
 
 import { Button } from '@/components/Button';
 import { Card } from '@/components/Card';
+import { Chip } from '@/components/Chip';
 import { EmptyState } from '@/components/EmptyState';
 import { FormError } from '@/components/FormError';
 import { Text } from '@/components/Text';
@@ -23,6 +24,28 @@ const icons: Record<PushCategory, LucideIcon> = {
   team: Users,
   teamPayments: Receipt,
 };
+
+type Filter = 'all' | 'payments' | 'late' | 'lease' | 'other';
+const filterOf = (cat: PushCategory): Exclude<Filter, 'all'> =>
+  cat === 'payments' || cat === 'teamPayments' ? 'payments' : cat === 'late' ? 'late' : cat === 'lease' ? 'lease' : 'other';
+const filterLabels: Record<Filter, string> = { all: 'Toutes', payments: 'Paiements', late: 'Retards', lease: 'Baux', other: 'Autres' };
+/** Le bouton de chaque notification dit ce qu'il ouvre */
+const actionLabels: Partial<Record<PushCategory, string>> = {
+  payments: 'Voir le paiement',
+  teamPayments: 'Voir le paiement',
+  late: 'Voir les retards',
+  lease: 'Voir le bail',
+  subscription: 'Voir l’offre',
+};
+
+/** « Aujourd'hui », « Hier » ou « 12 oct. » */
+function dayOf(iso: string, now: Date): string {
+  const d = new Date(iso);
+  const start = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  if (d.getTime() >= start) return 'Aujourd’hui';
+  if (d.getTime() >= start - 86_400_000) return 'Hier';
+  return d.toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' });
+}
 
 /** « à l'instant », « il y a 5 min », « il y a 3 h », « hier », « 12 oct. » */
 function ago(iso: string, now: Date): string {
@@ -93,7 +116,8 @@ function useDemoNotifications(enabled: boolean): AppNotification[] {
  * selon les réglages des notifications. Toucher une notification ouvre l'écran concerné.
  */
 export default function Notifications() {
-  const { c } = useTheme();
+  const { c, status } = useTheme();
+  const [filter, setFilter] = useState<Filter>('all');
   const { mode, remote, organizationId, organizations, switchOrganization } = useStore();
   const demo = mode === 'demo';
   const demoItems = useDemoNotifications(demo);
@@ -135,6 +159,17 @@ export default function Notifications() {
   }, [load]);
 
   const unread = items.filter((n) => !n.readAt).length;
+  const present = (['payments', 'late', 'lease', 'other'] as const).filter((f) => items.some((n) => filterOf(n.category) === f));
+  const shown = items.filter((n) => filter === 'all' || filterOf(n.category) === filter);
+  const groups: { day: string; list: AppNotification[] }[] = [];
+  for (const n of shown) {
+    const day = dayOf(n.createdAt, now);
+    const last = groups[groups.length - 1];
+    if (last && last.day === day) last.list.push(n);
+    else groups.push({ day, list: [n] });
+  }
+  const tone = (cat: PushCategory) =>
+    cat === 'payments' || cat === 'teamPayments' ? status.paid : cat === 'late' ? status.late : cat === 'lease' ? status.partial : { fg: c.primary, bg: c.primarySoft };
 
   const markRead = async (ids?: string[]) => {
     const stamp = new Date().toISOString();
@@ -197,59 +232,93 @@ export default function Notifications() {
             </Text>
             {unread ? <Button label="Tout marquer comme lu" icon={CheckCheck} variant="ghost" compact onPress={() => markRead()} /> : null}
           </View>
-          <Card padded={false}>
-            {items.map((n, i) => {
-              const Icon = icons[n.category] ?? Bell;
-              const fresh = !n.readAt;
-              return (
-                <Pressable
-                  key={n.id}
-                  accessibilityRole="button"
-                  accessibilityLabel={`${fresh ? 'Non lue. ' : ''}${n.title}. ${n.body}. ${ago(n.createdAt, now)}`}
-                  onPress={() => open(n)}
-                  style={({ pressed }) => ({
-                    flexDirection: 'row',
-                    gap: space.sm,
-                    padding: space.md,
-                    borderTopWidth: i === 0 ? 0 : 1,
-                    borderTopColor: c.border,
-                    backgroundColor: pressed ? c.surfaceAlt : fresh ? c.primarySoft + '55' : 'transparent',
-                  })}>
-                  <View
-                    style={{
-                      width: 36,
-                      height: 36,
-                      borderRadius: radius.full,
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      backgroundColor: fresh ? c.primarySoft : c.surfaceAlt,
-                    }}>
-                    <Icon size={18} color={fresh ? c.primary : c.textMuted} />
-                  </View>
-                  <View style={{ flex: 1, gap: 2 }}>
-                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.xs }}>
-                      <Text variant="bodyStrong" style={{ flex: 1, fontFamily: fresh ? fonts.semibold : fonts.medium }} numberOfLines={1}>
-                        {n.title}
-                      </Text>
-                      <Text variant="caption" tone="muted">
-                        {ago(n.createdAt, now)}
-                      </Text>
-                    </View>
-                    <Text variant="small" tone={fresh ? 'text' : 'muted'}>
-                      {n.body}
-                    </Text>
-                  </View>
-                  {fresh ? (
-                    <View
-                      accessibilityElementsHidden
-                      importantForAccessibility="no"
-                      style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: c.accent, marginTop: 6 }}
-                    />
-                  ) : null}
-                </Pressable>
-              );
-            })}
-          </Card>
+          {present.length > 1 ? (
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: space.xs }}>
+              {(['all', ...present] as Filter[]).map((f) => (
+                <Chip key={f} label={filterLabels[f]} selected={filter === f} onPress={() => setFilter(f)} />
+              ))}
+            </ScrollView>
+          ) : null}
+          {groups.map((g) => (
+            <View key={g.day} style={{ gap: space.xs }}>
+              <Text variant="label" tone="muted" style={{ textTransform: 'uppercase', letterSpacing: 0.6 }}>
+                {g.day}
+              </Text>
+              <Card padded={false}>
+                {g.list.map((n, i) => {
+                  const Icon = icons[n.category] ?? Bell;
+                  const fresh = !n.readAt;
+                  const t = tone(n.category);
+                  const action = actionLabels[n.category];
+                  return (
+                    <Pressable
+                      key={n.id}
+                      accessibilityRole="button"
+                      accessibilityLabel={`${fresh ? 'Non lue. ' : ''}${n.title}. ${n.body}. ${ago(n.createdAt, now)}`}
+                      onPress={() => open(n)}
+                      style={({ pressed }) => ({
+                        flexDirection: 'row',
+                        gap: space.sm,
+                        padding: space.md,
+                        borderTopWidth: i === 0 ? 0 : 1,
+                        borderTopColor: c.border,
+                        backgroundColor: pressed ? c.surfaceAlt : fresh ? c.primarySoft + '55' : 'transparent',
+                      })}>
+                      <View
+                        style={{
+                          width: 38,
+                          height: 38,
+                          borderRadius: radius.md,
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          backgroundColor: t.bg,
+                        }}>
+                        <Icon size={18} color={t.fg} />
+                      </View>
+                      <View style={{ flex: 1, gap: 2 }}>
+                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.xs }}>
+                          <Text variant="bodyStrong" style={{ flex: 1, fontFamily: fresh ? fonts.semibold : fonts.medium }} numberOfLines={1}>
+                            {n.title}
+                          </Text>
+                          <Text variant="caption" tone="muted">
+                            {ago(n.createdAt, now)}
+                          </Text>
+                          {fresh ? (
+                            <View
+                              accessibilityElementsHidden
+                              importantForAccessibility="no"
+                              style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: c.primary }}
+                            />
+                          ) : null}
+                        </View>
+                        <Text variant="small" tone={fresh ? 'text' : 'muted'}>
+                          {n.body}
+                        </Text>
+                        {action && n.data ? (
+                          <View
+                            style={{
+                              alignSelf: 'flex-start',
+                              marginTop: space.xs,
+                              minHeight: 32,
+                              paddingHorizontal: space.sm,
+                              justifyContent: 'center',
+                              borderRadius: radius.full,
+                              borderWidth: 1,
+                              borderColor: c.border,
+                              backgroundColor: c.surface,
+                            }}>
+                            <Text variant="label" tone="primary">
+                              {action}
+                            </Text>
+                          </View>
+                        ) : null}
+                      </View>
+                    </Pressable>
+                  );
+                })}
+              </Card>
+            </View>
+          ))}
         </>
       ) : null}
 

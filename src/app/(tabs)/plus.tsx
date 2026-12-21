@@ -58,13 +58,15 @@ function Row({
         flexDirection: 'row',
         alignItems: 'center',
         gap: space.sm,
-        minHeight: 56,
+        minHeight: 54,
         paddingHorizontal: space.md,
         borderTopWidth: first ? 0 : 1,
         borderTopColor: c.border,
         backgroundColor: pressed ? c.surfaceAlt : 'transparent',
       })}>
-      <Icon size={22} color={c.textMuted} />
+      <View style={{ width: 34, height: 34, borderRadius: radius.sm, backgroundColor: c.primarySoft, alignItems: 'center', justifyContent: 'center' }}>
+        <Icon size={18} color={c.primary} />
+      </View>
       <Text style={{ flex: 1 }}>{label}</Text>
       {hint ? (
         <Text variant="small" tone="muted">
@@ -73,6 +75,17 @@ function Row({
       ) : null}
       <ChevronRight size={20} color={c.textMuted} />
     </Pressable>
+  );
+}
+
+function Group({ title, children }: { title: string; children: React.ReactNode }) {
+  return (
+    <View style={{ gap: space.xs }}>
+      <Text variant="label" tone="muted" style={{ textTransform: 'uppercase', letterSpacing: 0.6 }}>
+        {title}
+      </Text>
+      <Card padded={false}>{children}</Card>
+    </View>
   );
 }
 
@@ -99,51 +112,52 @@ export default function Plus() {
           Vous explorez la démo : les biens et locataires sont fictifs.
         </DemoBanner>
       ) : null}
-      <Card style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm }}>
-        <Avatar first={profile.firstName} last={profile.lastName} size={52} />
-        <View style={{ flex: 1 }}>
-          <Text variant="h3">
-            {profile.firstName} {profile.lastName}
-          </Text>
-          <Text variant="small" tone="muted">
-            {profile.phone ? formatPhone(profile.phone) : session?.email}
-          </Text>
-          {session && session.provider !== 'demo' ? (
-            <Text variant="caption" tone="muted">
-              Connecté avec {session.provider === 'phone' ? 'votre numéro' : session.provider === 'google' ? 'Google' : 'Apple'}
-            </Text>
-          ) : null}
-        </View>
-      </Card>
-
-      {plan.subscription ? (
-        <Pressable
-          accessibilityRole="button"
-          onPress={() => router.push('/offre')}
-          style={({ pressed }) => ({
-            backgroundColor: pressed ? c.surfaceAlt : c.surface,
-            borderColor: c.accent,
-            borderWidth: 1,
-            borderRadius: radius.md,
-            padding: space.md,
-            flexDirection: 'row',
-            gap: space.sm,
-            alignItems: 'center',
-          })}>
-          <Crown size={24} color={c.accent} />
+      <Card style={{ gap: space.sm }}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm }}>
+          <Avatar first={profile.firstName} last={profile.lastName} size={52} />
           <View style={{ flex: 1 }}>
-            <Text variant="bodyStrong">
-              Offre {plans[plan.subscription.effectivePlan].label}
-              {plan.subscription.status === 'trial' ? ' (essai)' : ''} · {plan.unitsUsed}
-              {plan.limits.units === null ? '' : ` logement${plan.unitsUsed > 1 ? 's' : ''} sur ${plan.limits.units}`}
+            <Text variant="h3">
+              {profile.firstName} {profile.lastName}
             </Text>
             <Text variant="small" tone="muted">
-              {offerHint(plan.subscription)}
+              {remote && current ? `${roleLabels[role]} · ` : ''}
+              {profile.phone ? formatPhone(profile.phone) : session?.email}
             </Text>
+            {session && session.provider !== 'demo' ? (
+              <Text variant="caption" tone="muted">
+                Connecté avec {session.provider === 'phone' ? 'votre numéro' : session.provider === 'google' ? 'Google' : 'Apple'}
+              </Text>
+            ) : null}
           </View>
-          <ChevronRight size={20} color={c.textMuted} />
-        </Pressable>
-      ) : null}
+        </View>
+        {plan.subscription ? (
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => router.push('/offre')}
+            style={({ pressed }) => ({
+              backgroundColor: pressed ? c.surfaceAlt : c.primarySoft,
+              borderRadius: radius.md,
+              paddingHorizontal: space.sm,
+              paddingVertical: space.xs,
+              flexDirection: 'row',
+              gap: space.xs,
+              alignItems: 'center',
+            })}>
+            <Crown size={18} color={c.primary} />
+            <View style={{ flex: 1 }}>
+              <Text variant="label" tone="primary">
+                Offre {plans[plan.subscription.effectivePlan].label}
+                {plan.subscription.status === 'trial' ? ' (essai)' : ''} · {plan.unitsUsed}
+                {plan.limits.units === null ? '' : ` / ${plan.limits.units} logements`}
+              </Text>
+              <Text variant="caption" tone="muted">
+                {offerHint(plan.subscription)}
+              </Text>
+            </View>
+            <ChevronRight size={18} color={c.primary} />
+          </Pressable>
+        ) : null}
+      </Card>
 
       {remote && current ? (
         <Card padded={false}>
@@ -171,7 +185,7 @@ export default function Plus() {
       ) : null}
       <FormError message={switchError} />
 
-      <Card padded={false}>
+      <Group title="Gestion">
         <Row
           icon={UsersRound}
           label="Équipe et gérants"
@@ -179,39 +193,40 @@ export default function Plus() {
           first
           onPress={remote || mode === 'demo' ? () => router.push('/equipe') : undefined}
         />
+        {can('reports.view') ? <Row icon={FileText} label="Rapports et exports" onPress={() => router.push('/rapports')} /> : null}
         {remote && can('activity.view') ? <Row icon={History} label="Journal d’activité" onPress={() => router.push('/journal')} /> : null}
-        <Row
-          icon={Stamp}
-          label="Identité et quittances"
-          hint={identity.legalName ?? undefined}
-          onPress={() => router.push('/identite')}
-        />
+      </Group>
+
+      <Group title="Encaissement">
         {isOwner && (remote || mode === 'demo') ? (
           <Row
             icon={Smartphone}
             label="Paiement direct"
+            first
             hint={settings.payoutAccounts?.length ? `${settings.payoutAccounts.length} numéro${settings.payoutAccounts.length > 1 ? 's' : ''}` : 'À configurer'}
             onPress={() => router.push('/paiement-direct')}
           />
         ) : null}
-        {can('reports.view') ? (
-          <Row icon={FileText} label="Rapports et exports" onPress={() => router.push('/rapports')} />
-        ) : null}
         <Row
-          icon={Settings}
-          label="Paramètres"
-          hint={prorataRules[settings.prorata].label}
-          onPress={() => router.push('/parametres')}
+          icon={Stamp}
+          label="Identité et quittances"
+          first={!(isOwner && (remote || mode === 'demo'))}
+          hint={identity.legalName ?? undefined}
+          onPress={() => router.push('/identite')}
         />
+      </Group>
+
+      <Group title="Application">
+        <Row icon={Settings} label="Paramètres" first hint={prorataRules[settings.prorata].label} onPress={() => router.push('/parametres')} />
         <Row icon={LifeBuoy} label="Aide sur WhatsApp" />
-      </Card>
+      </Group>
 
       <SyncBanner />
 
       <Button
         label={mode === 'demo' ? 'Quitter la démo' : 'Se déconnecter'}
         icon={LogOut}
-        variant="danger"
+        variant="secondary"
         onPress={() => setConfirmOut(true)}
       />
       <ConfirmSheet

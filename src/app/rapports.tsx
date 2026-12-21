@@ -13,12 +13,14 @@ import { addMonthsToPeriod } from '@/data/rent';
 import { usePlan, useReport, useStore } from '@/data/store';
 import { slug } from '@/lib/documents';
 import { shareBytes, XLSX_MIME } from '@/lib/files';
-import { formatAmount } from '@/lib/format';
+import { formatAmount, formatNumber, formatPeriod } from '@/lib/format';
 import { sharePdf } from '@/lib/pdf';
 import { landlordStatementHtml, landlordSummaryText, periodLabel, type ReportData, reportSheets, statementHtml } from '@/lib/reports';
 import { openWhatsApp } from '@/lib/whatsapp';
 import { buildXlsx } from '@/lib/xlsx';
 import { radius, space, useTheme } from '@/theme';
+
+const SHORT = ['janv', 'févr', 'mars', 'avr', 'mai', 'juin', 'juil', 'août', 'sept', 'oct', 'nov', 'déc'];
 
 type Kind = 'releve' | 'proprietaire';
 type Range = 'month' | 'last' | 'quarter' | 'year' | 'lastYear';
@@ -49,7 +51,7 @@ function rangeOf(range: Range, period: string): [string, string] {
 
 /** Plus › Rapports et exports : relevé de gestion (PDF, Excel) et compte rendu par propriétaire du bien. */
 export default function Rapports() {
-  const { c } = useTheme();
+  const { c, status } = useTheme();
   const store = useStore();
   const { period, properties, profile, identity } = store;
   const { limits } = usePlan();
@@ -77,6 +79,18 @@ export default function Rapports() {
   const ids = kind === 'proprietaire' ? (landlord?.propertyIds ?? []) : (chosen ?? undefined);
   const report = useReport(from, to, ids);
   const t = report.totals;
+  // Tendance : taux d'encaissement des 6 mois qui finissent la période, et le net du mois d'avant
+  const trend = useReport(addMonthsToPeriod(to, -5), to, ids);
+  const bars = trend.periods.map((per) => {
+    const m = trend.properties.flatMap((p) => p.months.filter((x) => x.period === per));
+    const expected = m.reduce((n, x) => n + x.expected, 0);
+    const collected = m.reduce((n, x) => n + x.collected, 0);
+    const net = m.reduce((n, x) => n + x.net, 0);
+    return { period: per, rate: expected ? Math.round((collected / expected) * 100) : 0, net };
+  });
+  const single = from === to;
+  const previousNet = single && bars.length > 1 ? bars[bars.length - 2].net : null;
+  const change = previousNet ? Math.round(((t.net - previousNet) / Math.abs(previousNet)) * 100) : null;
   const data: ReportData = {
     report,
     identity,
@@ -200,6 +214,58 @@ export default function Rapports() {
           </Text>
         </Card>
       )}
+
+      {kind === 'releve' || landlord ? (
+        <Card style={{ gap: space.xs }}>
+          <Text variant="small" tone="muted">
+            {kind === 'proprietaire' ? 'Montant dû au propriétaire' : 'Net (encaissé − dépenses)'} · {label}
+          </Text>
+          <Text variant="amountXL" style={{ fontVariant: ['tabular-nums'] }}>
+            {formatNumber(kind === 'proprietaire' ? t.dueToLandlord : t.net)}
+            <Text variant="body" tone="muted">
+              {' '}FCFA
+            </Text>
+          </Text>
+          {kind === 'releve' && change !== null ? (
+            <Text variant="label" color={change >= 0 ? status.paid.fg : status.late.fg}>
+              {change >= 0 ? '+' : '−'}
+              {Math.abs(change)} % par rapport au mois précédent
+            </Text>
+          ) : null}
+          <View
+            accessible
+            accessibilityLabel={`Taux d'encaissement : ${bars.map((b) => `${formatPeriod(b.period)} ${b.rate} %`).join(', ')}`}
+            style={{ flexDirection: 'row', alignItems: 'flex-end', gap: space.xs, height: 112, marginTop: space.sm }}>
+            {bars.map((b) => {
+              const inRange = b.period >= from && b.period <= to;
+              return (
+                <View key={b.period} style={{ flex: 1, alignItems: 'center', gap: 2, height: '100%', justifyContent: 'flex-end' }}>
+                  <Text variant="caption" tone="muted" style={{ fontSize: 11, fontVariant: ['tabular-nums'] }}>
+                    {b.rate} %
+                  </Text>
+                  <View
+                    style={{
+                      width: '100%',
+                      height: `${Math.max(4, Math.min(100, b.rate) * 0.7)}%`,
+                      borderTopLeftRadius: 6,
+                      borderTopRightRadius: 6,
+                      borderBottomLeftRadius: 2,
+                      borderBottomRightRadius: 2,
+                      backgroundColor: inRange ? c.primary : c.primarySoft,
+                    }}
+                  />
+                  <Text variant="caption" tone="muted" style={{ fontSize: 11 }}>
+                    {SHORT[Number(b.period.slice(5, 7)) - 1]}
+                  </Text>
+                </View>
+              );
+            })}
+          </View>
+          <Text variant="caption" tone="muted">
+            Part des loyers dus réellement encaissée, sur 6 mois
+          </Text>
+        </Card>
+      ) : null}
 
       {kind === 'releve' || landlord ? (
         <Card style={{ gap: 2 }}>
