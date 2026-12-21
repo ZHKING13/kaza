@@ -1,5 +1,5 @@
 import { router, useLocalSearchParams } from 'expo-router';
-import { ArrowLeft, Building2, Camera, ChevronRight, DoorOpen, Handshake, Plus, UserPlus, UserRound } from 'lucide-react-native';
+import { ArrowLeft, Building2, Camera, ChevronRight, DoorOpen, Handshake, Plus, UserPlus, UserRound, Wallet } from 'lucide-react-native';
 import { useState } from 'react';
 import { Pressable, ScrollView, View } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -14,49 +14,22 @@ import { PropertyCover } from '@/components/PropertyCover';
 import { PropertyExpenses } from '@/components/PropertyExpenses';
 import { MonthSwitcher } from '@/components/MonthSwitcher';
 import { SegmentedTabs } from '@/components/SegmentedTabs';
-import { StatusBadge } from '@/components/StatusBadge';
 import { TenantRow } from '@/components/TenantRow';
 import { Text } from '@/components/Text';
+import { unitStatuses } from '@/components/UnitStrip';
 import { methods } from '@/data/methods';
 import { propertyTypes } from '@/data/propertyTypes';
 import { formatRate } from '@/data/expenses';
-import { usePermissions, usePropertySummaries, useStore } from '@/data/store';
+import { listStatus, usePermissions, usePropertySummaries, useStore } from '@/data/store';
 import { useViewPeriod } from '@/data/viewPeriod';
 import { formatAmount, formatDate, formatNumber, formatPeriod } from '@/lib/format';
 import { pickImage } from '@/lib/images';
-import { elevation, fonts, radius, space, useTheme } from '@/theme';
+import { fonts, radius, space, useTheme } from '@/theme';
 
 type Tab = 'unites' | 'locataires' | 'historique' | 'depenses';
 
-function Tile({ label, children }: { label: string; children: React.ReactNode }) {
-  const { c } = useTheme();
-  return (
-    <View
-      style={[
-        {
-          flex: 1,
-          backgroundColor: c.surface,
-          borderRadius: radius.md,
-          borderWidth: 1,
-          borderColor: c.border,
-          paddingVertical: space.sm,
-          paddingHorizontal: space.xs,
-          alignItems: 'center',
-          gap: 2,
-        },
-        elevation.raised,
-        { shadowOpacity: 0.06, elevation: 2 },
-      ]}>
-      <Text variant="caption" tone="muted">
-        {label}
-      </Text>
-      {children}
-    </View>
-  );
-}
-
 export default function BienDetail() {
-  const { c } = useTheme();
+  const { c, status } = useTheme();
   const insets = { ...useSafeAreaInsets(), bottom: useBottomInset() };
   const { id } = useLocalSearchParams<{ id: string }>();
   const { payments, tenants, setPropertyPhoto, organizations, organizationId, remote: isRemote } = useStore();
@@ -64,6 +37,7 @@ export default function BienDetail() {
   const canManage = can('properties.manage');
   const canLease = can('leases.manage');
   const canCollect = can('payments.record');
+  const canExpense = can('expenses.manage');
   const { period: shown } = useViewPeriod();
   const s = usePropertySummaries(shown).find((x) => x.property.id === id);
   const [tab, setTab] = useState<Tab>('unites');
@@ -88,7 +62,6 @@ export default function BienDetail() {
 
   const { property } = s;
   const hasPhoto = !!property.photo;
-  const onCover = hasPhoto ? '#FFFFFF' : c.text;
   // Tous les paiements du bien, locataires partis compris
   const unitIds = new Set(s.units.map((u) => u.id));
   const tenantIds = new Set(tenants.filter((t) => unitIds.has(t.unitId)).map((t) => t.id));
@@ -96,95 +69,117 @@ export default function BienDetail() {
     .filter((p) => tenantIds.has(p.tenantId))
     .sort((a, b) => b.date.localeCompare(a.date) || b.period.localeCompare(a.period));
   const outstanding = s.expected - s.collected;
+  const pct = s.expected ? Math.min(100, Math.round((s.collected / s.expected) * 100)) : 0;
+  const lateOwed = s.tenants
+    .filter((t) => listStatus(t) === 'late')
+    .reduce((n, t) => n + Math.max(0, t.due - t.paid) + t.arrears, 0);
+  const TypeIcon = propertyTypes[property.type].icon;
+  const tones = unitStatuses(s);
 
   return (
     <View style={{ flex: 1, backgroundColor: c.bg }}>
       <ScrollView contentContainerStyle={{ paddingBottom: 96 + insets.bottom }}>
-        <PropertyCover property={property} height={220 + insets.top} scrim>
-          <View style={{ flex: 1, paddingTop: insets.top + space.xs, paddingHorizontal: space.md, paddingBottom: space.xl + space.lg }}>
+        {hasPhoto ? <PropertyCover property={property} height={180 + insets.top} /> : null}
+        <View
+          style={{
+            position: hasPhoto ? 'absolute' : 'relative',
+            top: 0,
+            left: 0,
+            right: 0,
+            paddingTop: insets.top + space.xs,
+            paddingHorizontal: space.md,
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: space.xs,
+          }}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Retour"
+            onPress={() => (router.canGoBack() ? router.back() : router.replace('/biens'))}
+            style={({ pressed }) => ({
+              width: 44,
+              height: 44,
+              marginLeft: hasPhoto ? 0 : -space.xs,
+              borderRadius: radius.full,
+              alignItems: 'center',
+              justifyContent: 'center',
+              backgroundColor: hasPhoto ? 'rgba(15,23,42,0.45)' : pressed ? c.surfaceAlt : 'transparent',
+            })}>
+            <ArrowLeft size={22} color={hasPhoto ? '#FFFFFF' : c.text} />
+          </Pressable>
+          <View style={{ flex: 1 }} />
+          <View style={hasPhoto ? { backgroundColor: c.surface, borderRadius: radius.full } : undefined}>
+            <MonthSwitcher compact />
+          </View>
+          {canManage ? (
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="Retour"
-              onPress={() => (router.canGoBack() ? router.back() : router.replace('/biens'))}
+              accessibilityLabel={photoBusy ? 'Envoi de la photo' : hasPhoto ? 'Changer la photo' : 'Ajouter une photo'}
+              onPress={changePhoto}
+              disabled={photoBusy}
               style={({ pressed }) => ({
                 width: 44,
                 height: 44,
                 borderRadius: radius.full,
+                borderWidth: hasPhoto ? 0 : 1,
+                borderColor: c.border,
                 alignItems: 'center',
                 justifyContent: 'center',
                 backgroundColor: hasPhoto ? 'rgba(15,23,42,0.45)' : pressed ? c.surfaceAlt : c.surface,
+                opacity: photoBusy ? 0.5 : 1,
               })}>
-              <ArrowLeft size={22} color={hasPhoto ? '#FFFFFF' : c.text} />
+              <Camera size={20} color={hasPhoto ? '#FFFFFF' : c.text} />
             </Pressable>
-            {canManage ? (
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={hasPhoto ? 'Changer la photo' : 'Ajouter une photo'}
-                onPress={changePhoto}
-                style={({ pressed }) => ({
-                  position: 'absolute',
-                  top: insets.top + space.xs,
-                  right: space.md,
-                  height: 44,
-                  paddingHorizontal: space.sm,
-                  borderRadius: radius.full,
-                  flexDirection: 'row',
-                  alignItems: 'center',
-                  gap: 6,
-                  backgroundColor: hasPhoto ? 'rgba(15,23,42,0.45)' : pressed ? c.surfaceAlt : c.surface,
-                })}>
-                <Camera size={18} color={hasPhoto ? '#FFFFFF' : c.text} />
-                <Text variant="small" color={hasPhoto ? '#FFFFFF' : c.text}>
-                  {photoBusy ? 'Envoi…' : hasPhoto ? 'Changer la photo' : 'Ajouter une photo'}
-                </Text>
-              </Pressable>
-            ) : null}
-            <View style={{ flex: 1 }} />
-            <View style={{ gap: 4 }}>
+          ) : null}
+        </View>
+
+        <View style={{ paddingHorizontal: space.md, paddingTop: space.sm, gap: space.md }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm }}>
+            {!hasPhoto ? (
               <View
-                style={{
-                  alignSelf: 'flex-start',
-                  backgroundColor: c.primary,
-                  borderRadius: radius.full,
-                  paddingHorizontal: 10,
-                  paddingVertical: 2,
-                }}>
-                <Text variant="label" color={c.onPrimary}>
-                  {propertyTypes[property.type].label}
-                </Text>
+                style={{ width: 56, height: 56, borderRadius: radius.lg, backgroundColor: c.primarySoft, alignItems: 'center', justifyContent: 'center' }}>
+                <TypeIcon size={28} color={c.primary} />
               </View>
-              <Text variant="h1" color={onCover} accessibilityRole="header">
+            ) : null}
+            <View style={{ flex: 1, gap: 2 }}>
+              <Text variant="caption" tone="primary" style={{ fontFamily: fonts.semibold }}>
+                {propertyTypes[property.type].label}
+                {propertyTypes[property.type].singleUnit ? '' : ` · ${s.units.length} unité${s.units.length > 1 ? 's' : ''}`}
+              </Text>
+              <Text variant="h1" accessibilityRole="header">
                 {property.name}
               </Text>
-              <Text variant="small" color={hasPhoto ? '#FFFFFF' : c.textMuted}>
+              <Text variant="small" tone="muted">
                 {property.district}, {property.city}
               </Text>
             </View>
           </View>
-        </PropertyCover>
 
-        <View style={{ paddingHorizontal: space.md, marginTop: -space.xl, gap: space.md }}>
-          <View style={{ flexDirection: 'row', gap: space.xs }}>
-            <Tile label="Encaissé">
-              <Text variant="h3" tone="primary" style={{ fontVariant: ['tabular-nums'] }} adjustsFontSizeToFit numberOfLines={1}>
-                {formatNumber(s.collected)}
+          <Card style={{ gap: space.xs }}>
+            <Text variant="small" tone="muted">
+              Encaissé en {formatPeriod(shown)}
+            </Text>
+            <Text variant="amountXL" style={{ fontVariant: ['tabular-nums'] }}>
+              {formatNumber(s.collected)}
+              <Text variant="body" tone="muted">
+                {' '}/ {formatAmount(s.expected)}
               </Text>
-            </Tile>
-            <Tile label="Attendu">
-              <Text variant="h3" style={{ fontVariant: ['tabular-nums'] }} adjustsFontSizeToFit numberOfLines={1}>
-                {formatNumber(s.expected)}
-              </Text>
-            </Tile>
-            <Tile label="Occupation">
-              <Text variant="h3" style={{ fontVariant: ['tabular-nums'] }}>
-                {Math.round(s.occupancy * 100)} %
-              </Text>
-            </Tile>
-          </View>
-          <Text variant="caption" tone="muted" style={{ textAlign: 'center', marginTop: -space.xs }}>
-            Montants de {formatPeriod(shown)} en FCFA{outstanding > 0 ? ` · ${formatAmount(outstanding)} restent à encaisser` : ''}
-          </Text>
-          <MonthSwitcher />
+            </Text>
+            <View style={{ height: 8, borderRadius: radius.full, backgroundColor: c.surfaceAlt, overflow: 'hidden' }}>
+              <View style={{ width: `${pct}%`, height: '100%', backgroundColor: c.primary }} />
+            </View>
+            <Text variant="small" tone="muted">
+              {lateOwed > 0 ? (
+                <Text variant="small" color={status.late.fg} style={{ fontFamily: fonts.semibold }}>
+                  {formatNumber(lateOwed)} en retard ·{' '}
+                </Text>
+              ) : outstanding > 0 ? (
+                `${formatNumber(outstanding)} à recevoir · `
+              ) : null}
+              {Math.round(s.occupancy * 100)} % occupé
+              {s.vacantCount > 0 ? ` · ${s.vacantCount} vacante${s.vacantCount > 1 ? 's' : ''}` : ''}
+            </Text>
+          </Card>
 
           {property.landlordName || (canManage && isRemote && organizations.find((o) => o.id === organizationId)?.type === 'agency') ? (
             <Pressable
@@ -224,59 +219,62 @@ export default function BienDetail() {
 
           {tab === 'unites' ? (
             <View style={{ gap: space.sm }}>
-              <Card padded={false}>
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.xs }}>
                 {s.units.map((u, i) => {
                   const t = s.tenants.find((x) => x.unit.id === u.id);
-                  const row = (
-                    <>
-                      <View style={{ flex: 1, gap: 2 }}>
-                        <Text variant="bodyStrong">{u.label}</Text>
-                        {t ? (
-                          <Text variant="small" tone="muted" numberOfLines={1}>
-                            {t.tenant.firstName} {t.tenant.lastName}
-                          </Text>
-                        ) : (
-                          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-                            <UserPlus size={14} color={c.primary} />
-                            <Text variant="small" tone="primary" style={{ fontFamily: fonts.medium }}>
-                              Ajouter un locataire
-                            </Text>
-                          </View>
-                        )}
-                      </View>
-                      <View style={{ alignItems: 'flex-end', gap: 4 }}>
-                        <Amount value={u.rent} currency={false} />
-                        <StatusBadge status={t ? t.status : 'vacant'} arrears={t?.arrears} />
-                      </View>
-                    </>
-                  );
-                  const rowStyle = {
-                    flexDirection: 'row' as const,
-                    alignItems: 'center' as const,
-                    gap: space.sm,
-                    minHeight: 64,
-                    paddingHorizontal: space.md,
-                    paddingVertical: space.sm,
-                    borderTopWidth: i === 0 ? 0 : 1,
-                    borderTopColor: c.border,
-                  };
+                  const st = tones[i].status;
+                  const left = t ? Math.max(0, t.due - t.paid) + t.arrears : 0;
+                  const tone = st === 'vacant' || st === 'upcoming' ? { fg: c.textMuted } : status[st];
+                  const note = !t ? 'Vacante' : st === 'paid' ? 'Payé' : st === 'upcoming' ? `${formatNumber(t.rent)} à venir` : `${formatNumber(left)} dû`;
                   return (
                     <Pressable
                       key={u.id}
                       accessibilityRole="button"
-                      accessibilityLabel={t ? undefined : `${u.label}, vacante : ajouter un locataire`}
+                      accessibilityLabel={t ? `${u.label}, ${t.tenant.firstName} ${t.tenant.lastName}, ${note}` : `${u.label}, vacante : ajouter un locataire`}
                       disabled={!t && !canLease}
                       onPress={() =>
                         t
                           ? router.push({ pathname: '/locataire/[id]', params: { id: t.tenant.id } })
                           : router.push({ pathname: '/locataire/nouveau', params: { unitId: u.id } })
                       }
-                      style={({ pressed }) => [rowStyle, { backgroundColor: pressed ? c.surfaceAlt : 'transparent' }]}>
-                      {row}
+                      style={({ pressed }) => ({
+                        flexBasis: '31%',
+                        flexGrow: 1,
+                        maxWidth: '33%',
+                        minHeight: 84,
+                        padding: space.sm,
+                        gap: 2,
+                        borderRadius: radius.md,
+                        borderWidth: 1,
+                        borderColor: c.border,
+                        borderStyle: t ? 'solid' : 'dashed',
+                        backgroundColor: pressed ? c.surfaceAlt : c.surface,
+                      })}>
+                      <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 4 }}>
+                        <Text variant="bodyStrong" numberOfLines={1} style={{ flexShrink: 1 }}>
+                          {u.label}
+                        </Text>
+                        <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: t ? tone.fg : c.border }} />
+                      </View>
+                      {t ? (
+                        <Text variant="small" tone="muted" numberOfLines={1}>
+                          {t.tenant.firstName} {t.tenant.lastName.charAt(0)}.
+                        </Text>
+                      ) : canLease ? (
+                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+                          <UserPlus size={14} color={c.primary} />
+                          <Text variant="small" tone="primary" numberOfLines={1}>
+                            Louer
+                          </Text>
+                        </View>
+                      ) : null}
+                      <Text variant="caption" color={tone.fg} numberOfLines={1} style={{ fontFamily: fonts.semibold, fontVariant: ['tabular-nums'] }}>
+                        {note}
+                      </Text>
                     </Pressable>
                   );
                 })}
-              </Card>
+              </View>
               {canManage && !propertyTypes[property.type].singleUnit ? (
               <Button
                 label="Ajouter des unités"
@@ -304,7 +302,8 @@ export default function BienDetail() {
             <Card padded={false}>
               {history.length ? (
                 history.map((p, i) => {
-                  const t = s.tenants.find((x) => x.tenant.id === p.tenantId)!;
+                  const t = tenants.find((x) => x.id === p.tenantId);
+                  const unit = s.units.find((u) => u.id === t?.unitId);
                   return (
                     <View
                       key={p.id}
@@ -320,7 +319,7 @@ export default function BienDetail() {
                       <MethodDot method={p.method} size={10} />
                       <View style={{ flex: 1 }}>
                         <Text variant="bodyStrong" numberOfLines={1}>
-                          {t.tenant.firstName} {t.tenant.lastName} · {t.unit.label}
+                          {t ? `${t.firstName} ${t.lastName}` : 'Ancien locataire'}{unit ? ` · ${unit.label}` : ''}
                         </Text>
                         <Text variant="small" tone="muted">
                           {formatDate(p.date)} · {methods[p.method].label}
@@ -338,26 +337,42 @@ export default function BienDetail() {
         </View>
       </ScrollView>
 
-      {canCollect && (s.lateCount > 0 || s.tenants.some((t) => t.status !== 'paid')) ? (
+      {canCollect || canExpense ? (
         <View
           style={{
             position: 'absolute',
             left: 0,
             right: 0,
             bottom: 0,
+            flexDirection: 'row',
+            gap: space.xs,
             paddingHorizontal: space.md,
             paddingTop: space.sm,
             paddingBottom: insets.bottom + space.sm,
-            backgroundColor: c.bg,
+            backgroundColor: c.surface,
             borderTopWidth: 1,
             borderTopColor: c.border,
           }}>
-          <Button
-            label="Encaisser un loyer"
-            icon={Plus}
-            haptic
-            onPress={() => router.push({ pathname: '/encaisser', params: { propertyId: property.id } })}
-          />
+          {canExpense ? (
+            <View style={{ flex: 1 }}>
+              <Button
+                label="Dépense"
+                icon={Plus}
+                variant="secondary"
+                onPress={() => router.push({ pathname: '/depense/nouvelle', params: { propertyId: property.id } })}
+              />
+            </View>
+          ) : null}
+          {canCollect && s.tenants.length > 0 ? (
+            <View style={{ flex: 1 }}>
+              <Button
+                label="Encaisser"
+                icon={Wallet}
+                haptic
+                onPress={() => router.push({ pathname: '/encaisser', params: { propertyId: property.id } })}
+              />
+            </View>
+          ) : null}
         </View>
       ) : null}
     </View>

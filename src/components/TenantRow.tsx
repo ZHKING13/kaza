@@ -1,9 +1,11 @@
 import { router } from 'expo-router';
+import { Check } from 'lucide-react-native';
 import { Pressable, View } from 'react-native';
 
 import { methods } from '@/data/methods';
 import type { PaymentMethod, TenantSummary } from '@/data/types';
-import { formatDayMonth } from '@/lib/format';
+import { listStatus } from '@/data/store';
+import { formatDayMonth, formatNumber } from '@/lib/format';
 import { space, useTheme } from '@/theme';
 
 import { Amount } from './Amount';
@@ -20,16 +22,31 @@ type Props = {
   first?: boolean;
 };
 
+/** Ce que la ligne affiche à droite quand elle ne montre pas un paiement : ce qui reste dû et depuis quand. */
+function balance(summary: TenantSummary): { amount?: number; note: string } {
+  const st = listStatus(summary);
+  const left = Math.max(0, summary.due - summary.paid) + summary.arrears;
+  if (st === 'late') {
+    const days = Math.floor((Date.now() - new Date(summary.dueDate).getTime()) / 86_400_000);
+    return { amount: left, note: summary.arrears > 0 ? 'arriérés compris' : days > 0 ? `retard ${days} j` : 'en retard' };
+  }
+  if (st === 'partial') return { amount: left, note: 'reste à payer' };
+  if (st === 'upcoming') return { amount: summary.rent, note: `échéance ${formatDayMonth(summary.dueDate)}` };
+  return { note: 'payé' };
+}
+
 export function TenantRow({ summary, method, amount, first }: Props) {
-  const { c } = useTheme();
-  const { tenant, unit, status, dueDate } = summary;
+  const { c, status: tones } = useTheme();
+  const { tenant, unit, status } = summary;
+  // Liste des locataires : montant dû et retard à droite, logement et bien dessous
+  const plain = !method && amount === undefined && !tenant.exitDate;
   const sub = method
     ? `${methods[method].short} · ${unit.label}`
     : tenant.exitDate
       ? `Parti le ${formatDayMonth(tenant.exitDate)} · ${unit.label}`
-      : status === 'paid'
-        ? `${unit.label} · ${summary.property.name}`
-        : `Échéance ${formatDayMonth(dueDate)} · ${unit.label}`;
+      : `${unit.label} · ${summary.property.name}`;
+  const bal = plain ? balance(summary) : null;
+  const tone = tones[listStatus(summary)];
 
   return (
     <Pressable
@@ -47,7 +64,7 @@ export function TenantRow({ summary, method, amount, first }: Props) {
           borderTopColor: c.border,
           backgroundColor: pressed ? c.surfaceAlt : 'transparent',
         })}>
-        <Avatar first={tenant.firstName} last={tenant.lastName} />
+        <Avatar first={tenant.firstName} last={tenant.lastName} tone={bal && bal.amount !== undefined && listStatus(summary) !== 'upcoming' ? tone : undefined} />
         <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
           <Text variant="bodyStrong" numberOfLines={1}>
             {tenant.firstName} {tenant.lastName}
@@ -59,10 +76,32 @@ export function TenantRow({ summary, method, amount, first }: Props) {
             </Text>
           </View>
         </View>
-        <View style={{ alignItems: 'flex-end', gap: 4 }}>
-          <Amount value={amount ?? summary.rent} currency={false} />
-          <StatusBadge status={status} arrears={summary.arrears} />
-        </View>
+        {bal ? (
+          <View style={{ alignItems: 'flex-end', gap: 2 }}>
+            {bal.amount !== undefined ? (
+              <Text variant="bodyStrong" color={listStatus(summary) === 'upcoming' ? c.text : tone.fg} style={{ fontVariant: ['tabular-nums'] }}>
+                {formatNumber(bal.amount)}
+              </Text>
+            ) : (
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+                <Check size={16} color={tones.paid.fg} strokeWidth={3} />
+                <Text variant="label" color={tones.paid.fg}>
+                  Payé
+                </Text>
+              </View>
+            )}
+            {bal.amount !== undefined ? (
+              <Text variant="caption" tone="muted">
+                {bal.note}
+              </Text>
+            ) : null}
+          </View>
+        ) : (
+          <View style={{ alignItems: 'flex-end', gap: 4 }}>
+            <Amount value={amount ?? summary.rent} currency={false} />
+            <StatusBadge status={status} arrears={summary.arrears} />
+          </View>
+        )}
       </Pressable>
   );
 }

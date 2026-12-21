@@ -1,15 +1,15 @@
 import { router } from 'expo-router';
-import { Building2, ChevronRight, CircleAlert, DoorOpen, MapPin, Plus, Search } from 'lucide-react-native';
+import { Building2, ChevronRight, MapPin, Plus, Search } from 'lucide-react-native';
 import { useMemo, useState } from 'react';
 import { Pressable, ScrollView, TextInput, View } from 'react-native';
 
-import { Amount } from '@/components/Amount';
 import { Card } from '@/components/Card';
 import { Chip } from '@/components/Chip';
 import { EmptyState } from '@/components/EmptyState';
 import { PropertyCover } from '@/components/PropertyCover';
 import { Screen } from '@/components/Screen';
 import { Text } from '@/components/Text';
+import { UnitStrip } from '@/components/UnitStrip';
 import { propertyTypes } from '@/data/propertyTypes';
 import { type PropertySummary, usePermissions, usePropertySummaries } from '@/data/store';
 import { formatNumber } from '@/lib/format';
@@ -63,9 +63,14 @@ function PropertyCard({ s }: { s: PropertySummary }) {
 
           <View style={{ gap: 6 }}>
             <View style={{ flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', gap: space.xs }}>
-              <Amount value={s.collected} />
-              <Text variant="caption" tone="muted">
-                encaissés sur {formatNumber(s.expected)}
+              <Text variant="h3" style={{ fontVariant: ['tabular-nums'] }}>
+                {formatNumber(s.collected)}
+                <Text variant="small" tone="muted">
+                  {' '}/ {formatNumber(s.expected)}
+                </Text>
+              </Text>
+              <Text variant="label" tone="muted" style={{ fontVariant: ['tabular-nums'] }}>
+                {pct} %
               </Text>
             </View>
             <View style={{ height: 6, borderRadius: radius.full, backgroundColor: c.surfaceAlt, overflow: 'hidden' }}>
@@ -73,26 +78,20 @@ function PropertyCard({ s }: { s: PropertySummary }) {
             </View>
           </View>
 
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: space.md, rowGap: 4 }}>
-            <Text variant="small" tone="muted">
-              {s.units.length} unité{s.units.length > 1 ? 's' : ''} · {Math.round(s.occupancy * 100)} % occupé
-            </Text>
-            {s.lateCount > 0 ? (
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-                <CircleAlert size={14} color={status.late.fg} />
-                <Text variant="small" color={status.late.fg} style={{ fontFamily: fonts.medium }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: space.sm }}>
+            <UnitStrip summary={s} />
+            <Text variant="caption" tone="muted" numberOfLines={1} style={{ flexShrink: 0 }}>
+              {s.lateCount > 0 ? (
+                <Text variant="caption" color={status.late.fg} style={{ fontFamily: fonts.semibold }}>
                   {s.lateCount} en retard
                 </Text>
-              </View>
-            ) : null}
-            {s.vacantCount > 0 ? (
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-                <DoorOpen size={14} color={c.textMuted} />
-                <Text variant="small" tone="muted">
-                  {s.vacantCount} vacante{s.vacantCount > 1 ? 's' : ''}
+              ) : (
+                <Text variant="caption" color={status.paid.fg} style={{ fontFamily: fonts.semibold }}>
+                  {s.tenants.length ? 'rien en retard' : 'aucun locataire'}
                 </Text>
-              </View>
-            ) : null}
+              )}
+              {s.vacantCount > 0 ? ` · ${s.vacantCount} vacante${s.vacantCount > 1 ? 's' : ''}` : ''}
+            </Text>
           </View>
         </View>
       </Pressable>
@@ -109,6 +108,14 @@ export default function Biens() {
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState<Filter>('all');
   const unitCount = summaries.reduce((n, s) => n + s.units.length, 0);
+  const expected = summaries.reduce((n, s) => n + s.expected, 0);
+  const collected = summaries.reduce((n, s) => n + s.collected, 0);
+  const vacant = summaries.reduce((n, s) => n + s.vacantCount, 0);
+  const kpis = [
+    { label: 'encaissé', value: expected ? `${Math.round((collected / expected) * 100)} %` : '–', color: c.primary },
+    { label: 'occupé', value: unitCount ? `${Math.round(((unitCount - vacant) / unitCount) * 100)} %` : '–', color: c.text },
+    { label: vacant > 1 ? 'vacantes' : 'vacante', value: String(vacant), color: c.text },
+  ];
 
   const list = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -127,22 +134,37 @@ export default function Biens() {
           accessibilityRole="button"
           accessibilityLabel="Ajouter un bien"
           onPress={() => router.push('/bien/nouveau')}
+          hitSlop={4}
           style={({ pressed }) => ({
-            minHeight: 48,
-            paddingHorizontal: space.md,
+            width: 44,
+            height: 44,
             borderRadius: radius.full,
-            backgroundColor: pressed ? c.primaryPressed : c.primary,
-            flexDirection: 'row',
+            borderWidth: 1,
+            borderColor: c.border,
+            backgroundColor: pressed ? c.surfaceAlt : c.surface,
             alignItems: 'center',
-            gap: 6,
+            justifyContent: 'center',
           })}>
-          <Plus size={20} color={c.onPrimary} strokeWidth={2.5} />
-          <Text variant="bodyStrong" color={c.onPrimary}>
-            Nouveau
-          </Text>
+          <Plus size={22} color={c.primary} />
         </Pressable>
         )
       }>
+      {summaries.length > 0 ? (
+        <Card padded={false} style={{ flexDirection: 'row' }}>
+          {kpis.map((k, i) => (
+            <View
+              key={k.label}
+              style={{ flex: 1, alignItems: 'center', paddingVertical: space.sm, borderLeftWidth: i ? 1 : 0, borderLeftColor: c.border }}>
+              <Text variant="h3" color={k.color} style={{ fontVariant: ['tabular-nums'] }}>
+                {k.value}
+              </Text>
+              <Text variant="caption" tone="muted">
+                {k.label}
+              </Text>
+            </View>
+          ))}
+        </Card>
+      ) : null}
       <View
         style={{
           flexDirection: 'row',
@@ -167,8 +189,8 @@ export default function Biens() {
       </View>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: space.xs }}>
         <Chip label="Tous" selected={filter === 'all'} onPress={() => setFilter('all')} />
-        <Chip label={`Avec impayés · ${summaries.filter((s) => s.lateCount > 0).length}`} selected={filter === 'late'} onPress={() => setFilter('late')} />
-        <Chip label={`Unités vacantes · ${summaries.filter((s) => s.vacantCount > 0).length}`} selected={filter === 'vacant'} onPress={() => setFilter('vacant')} />
+        <Chip label={`Avec impayés ${summaries.filter((s) => s.lateCount > 0).length}`} selected={filter === 'late'} onPress={() => setFilter('late')} />
+        <Chip label={`Unités vacantes ${summaries.filter((s) => s.vacantCount > 0).length}`} selected={filter === 'vacant'} onPress={() => setFilter('vacant')} />
       </ScrollView>
       {list.length === 0 ? (
         <EmptyState icon={Building2} title="Aucun bien" body="Aucun bien ne correspond à cette recherche." />
